@@ -5319,7 +5319,8 @@
       return '<span class="rd-jauge ' + cls + '" title="' + o.solde + ' crédits sur ' + max + ' (plus haut solde vu)"><i style="width:' + pc + '%"></i></span><span class="rd-jauge-txt">' + num(o.solde) + ' crédit' + (o.solde > 1 ? 's' : '') + ' restant' + (o.solde > 1 ? 's' : '') + '</span>';
     }
     return '<span class="rd-jauge inconnue" title="Cet outil ne donne pas son solde"><i style="width:100%"></i></span><span class="rd-jauge-txt">solde non communiqué · ' + o.utilisesMois + ' recherche' + (o.utilisesMois > 1 ? 's' : '') + ' ce mois' +
-      (o.dernier && (o.dernier.statut === 'epuise' || o.dernier.statut === 'erreur') ? ' · dernier essai : ' + esc(RD_STATUT_OUTIL[o.dernier.statut]) : '') + '</span>';
+      (o.dernier && (o.dernier.statut === 'epuise' || o.dernier.statut === 'erreur') ? ' · dernier essai : ' + esc(RD_STATUT_OUTIL[o.dernier.statut]) + (o.dernier.detail ? ' (' + esc(o.dernier.detail) + ')' : '') : '') +
+      (o.soldeErreur ? ' · solde illisible : ' + esc(o.soldeErreur) : '') + '</span>';
   }
   function rdBlocCoordonnees(F, p) {
     const d = p.dirigeant;
