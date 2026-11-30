@@ -8782,26 +8782,32 @@ function pageChoixVisite(titre, corps, script) {
     '.jours{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}.jour{flex:0 0 64px;scroll-snap-align:start;border:1px solid #e3ded7;border-radius:16px;background:#fff;padding:10px 4px;text-align:center;font:13px Arial,sans-serif;color:#141210;cursor:pointer}' +
     '.jour small{display:block;color:#9a948c;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.jour b{display:block;font-size:20px;margin:2px 0}.jour.on{background:#141210;color:#fff;border-color:#141210}.jour.on b{color:#fff}.jour.on small{color:#cfc8bf}.jour i{display:block;width:6px;height:6px;border-radius:50%;background:#b08d57;margin:4px auto 0;visibility:hidden}.jour.a i{visibility:visible}' +
     '.heures{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}.h{border:1px solid #e3ded7;border-radius:999px;background:#fff;padding:10px 0;font:14px Arial,sans-serif;color:#141210;cursor:pointer}.h.on{background:#141210;color:#fff;border-color:#141210}' +
-    '.choix{display:flex;flex-wrap:wrap;gap:8px}.choix span{background:#f3efe9;border-radius:999px;padding:8px 12px;font:13px Arial,sans-serif;color:#141210}.choix button{all:unset;cursor:pointer;margin-left:6px;color:#9a948c}</style></head>' +
+    '.roues{display:flex;gap:8px;margin-top:6px}.r-col{flex:1;min-width:0}.r-date{flex:2.2}.r-col .lbl{margin:6px 0 6px;text-align:center}.roue{position:relative;height:220px;overflow-y:scroll;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-radius:16px;background:linear-gradient(#fff,rgba(255,255,255,0) 35%,rgba(255,255,255,0) 65%,#fff),#faf9f7;border:1px solid #eeebe6}.roue::-webkit-scrollbar{display:none}.r-pad{height:88px}.r-it{height:44px;line-height:44px;text-align:center;scroll-snap-align:center;font:16px Arial,sans-serif;color:#9a948c;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}.r-it.on{color:#141210;font-weight:600;font-size:17px}.roues .r-col{position:relative}.roues .r-col::after{content:"";position:absolute;left:4px;right:4px;bottom:88px;height:44px;border-top:1px solid #e3ded7;border-bottom:1px solid #e3ded7;pointer-events:none}.choix{display:flex;flex-wrap:wrap;gap:8px}.choix span{background:#f3efe9;border-radius:999px;padding:8px 12px;font:13px Arial,sans-serif;color:#141210}.choix button{all:unset;cursor:pointer;margin-left:6px;color:#9a948c}</style></head>' +
     '<body><main><div class="k">Seecret</div><div class="c">' + corps + '</div></main>' + (script ? '<script>' + script + '</script>' : '') + '</body></html>';
 }
-// Calendrier : 21 jours, créneaux de 30 min de 8 h à 20 h 30, plusieurs choix.
+// Sélecteur à roues (comme sur iPhone) : date (60 jours), heure (7 h à 21 h),
+// minute (chaque minute). « Ajouter ce créneau » ; plusieurs créneaux possibles.
 const SCRIPT_CALENDRIER = `(function(){var J=['dim.','lun.','mar.','mer.','jeu.','ven.','sam.'],M=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
-var jours=document.getElementById('jours'),heures=document.getElementById('heures'),liste=document.getElementById('liste'),champ=document.getElementById('creneaux'),envoi=document.getElementById('envoi');
-var choisis=[],jour=null,pad=function(n){return String(n).padStart(2,'0')};
-var base=new Date();base.setHours(0,0,0,0);
-function iso(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+var H=44,pad=function(n){return String(n).padStart(2,'0')};
+var rd=document.getElementById('roue-date'),rh=document.getElementById('roue-heure'),rm=document.getElementById('roue-minute');
+var liste=document.getElementById('liste'),champ=document.getElementById('creneaux'),envoi=document.getElementById('envoi'),ajout=document.getElementById('ajout'),choisis=[];
+var dates=[],base=new Date();base.setHours(0,0,0,0);
+for(var i=1;i<=60;i++){var d=new Date(base);d.setDate(d.getDate()+i);dates.push({v:d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),t:J[d.getDay()]+' '+d.getDate()+' '+M[d.getMonth()]})}
+var heures=[];for(var h=7;h<=21;h++)heures.push({v:pad(h),t:h+' h'});
+var minutes=[];for(var m=0;m<60;m++)minutes.push({v:pad(m),t:pad(m)});
+function remplir(el,items,defaut){el.innerHTML='<div class="r-pad"></div>'+items.map(function(x){return '<div class="r-it" data-v="'+x.v+'">'+x.t+'</div>'}).join('')+'<div class="r-pad"></div>';el._items=items;el.scrollTop=defaut*H;marquer(el)}
+function index(el){return Math.max(0,Math.min(el._items.length-1,Math.round(el.scrollTop/H)))}
+function valeur(el){return el._items[index(el)].v}
+function marquer(el){var k=index(el);Array.prototype.forEach.call(el.querySelectorAll('.r-it'),function(n,i){n.classList.toggle('on',i===k)})}
+[rd,rh,rm].forEach(function(el){var t;el.addEventListener('scroll',function(){marquer(el);clearTimeout(t);t=setTimeout(function(){el.scrollTo({top:index(el)*H,behavior:'smooth'})},120)});
+el.addEventListener('click',function(e){var it=e.target.closest('.r-it');if(it){var k=Array.prototype.indexOf.call(el.querySelectorAll('.r-it'),it);el.scrollTo({top:k*H,behavior:'smooth'})}})});
+remplir(rd,dates,0);remplir(rh,heures,11);remplir(rm,minutes,0);
 function lisible(c){var d=new Date(c.slice(0,10)+'T12:00:00');return J[d.getDay()]+' '+d.getDate()+' '+M[d.getMonth()]+' à '+Number(c.slice(11,13))+' h '+c.slice(14,16)}
-for(var i=1;i<=21;i++){var d=new Date(base);d.setDate(d.getDate()+i);var b=document.createElement('button');b.type='button';b.className='jour';b.dataset.j=iso(d);b.innerHTML='<small>'+J[d.getDay()]+'</small><b>'+d.getDate()+'</b>'+M[d.getMonth()]+'<i></i>';jours.appendChild(b)}
-function maj(){Array.prototype.forEach.call(jours.children,function(b){b.classList.toggle('on',b.dataset.j===jour);b.classList.toggle('a',choisis.some(function(c){return c.indexOf(b.dataset.j)===0}))});
-heures.innerHTML='';if(jour){for(var h=8;h<=20;h++)for(var m=0;m<60;m+=30){var c=jour+'T'+pad(h)+':'+pad(m),x=document.createElement('button');x.type='button';x.className='h'+(choisis.indexOf(c)>-1?' on':'');x.dataset.c=c;x.textContent=h+' h '+pad(m);heures.appendChild(x)}}
-else heures.innerHTML='<p style="margin:0">Touchez un jour pour voir les horaires.</p>';
-choisis.sort();liste.innerHTML=choisis.length?choisis.map(function(c){return '<span>'+lisible(c)+'<button type="button" data-x="'+c+'" aria-label="Retirer">×</button></span>'}).join(''):'<p style="margin:0">Aucun créneau choisi pour l’instant.</p>';
-champ.value=choisis.join(',');envoi.disabled=!choisis.length;envoi.textContent=choisis.length>1?'Envoyer ces '+choisis.length+' créneaux':'Envoyer ce créneau'}
-jours.addEventListener('click',function(e){var b=e.target.closest('.jour');if(b){jour=b.dataset.j;maj()}});
-heures.addEventListener('click',function(e){var b=e.target.closest('.h');if(!b)return;var i=choisis.indexOf(b.dataset.c);if(i>-1)choisis.splice(i,1);else if(choisis.length<6)choisis.push(b.dataset.c);maj()});
+function maj(){choisis.sort();liste.innerHTML=choisis.length?choisis.map(function(c){return '<span>'+lisible(c)+'<button type="button" data-x="'+c+'" aria-label="Retirer">×</button></span>'}).join(''):'<p style="margin:0">Aucun créneau ajouté pour l’instant.</p>';
+champ.value=choisis.join(',');envoi.disabled=!choisis.length;envoi.textContent=choisis.length>1?'Envoyer ces '+choisis.length+' créneaux':'Envoyer ce créneau';ajout.disabled=choisis.length>=6}
+ajout.addEventListener('click',function(){var c=valeur(rd)+'T'+valeur(rh)+':'+valeur(rm);if(choisis.indexOf(c)===-1&&choisis.length<6)choisis.push(c);maj()});
 liste.addEventListener('click',function(e){var b=e.target.closest('[data-x]');if(b){choisis.splice(choisis.indexOf(b.dataset.x),1);maj()}});
-jour=jours.children[0].dataset.j;maj()})();`;
+maj()})();`;
 function demandeParJeton(db, jeton) {
   const j = String(jeton || ''); if (!j) return null;
   for (const d of db.demandes) {
@@ -8830,8 +8836,9 @@ app.get('/visite/choix/:jeton', (req, res) => {
   if (c === 'autre' || c === 'aucun') {
     return res.send(pageChoixVisite('Proposer un créneau', '<h1>Vos disponibilités</h1><p>Visite de « ' + titre + ' ». Choisissez un ou plusieurs créneaux qui vous arrangent : votre agent s’occupe du reste.</p>' +
       '<form method="post" action="' + action + '"><input type="hidden" name="c" value="autre"><input type="hidden" name="creneaux" id="creneaux">' +
-      '<div class="lbl">Le jour</div><div class="jours" id="jours"></div><div class="lbl">L’heure (plusieurs possibles)</div><div class="heures" id="heures"></div>' +
-      '<div class="lbl">Vos créneaux</div><div class="choix" id="liste"></div><div class="lbl">Un mot (facultatif)</div><textarea name="note" maxlength="500" placeholder="Par exemple : plutôt en fin de journée"></textarea>' +
+      '<div class="roues"><div class="r-col r-date"><div class="lbl">Date</div><div class="roue" id="roue-date"></div></div><div class="r-col"><div class="lbl">Heure</div><div class="roue" id="roue-heure"></div></div><div class="r-col"><div class="lbl">Min.</div><div class="roue" id="roue-minute"></div></div></div>' +
+      '<button type="button" class="b d" id="ajout">+ Ajouter ce créneau</button>' +
+      '<div class="lbl">Vos créneaux (jusqu’à 6)</div><div class="choix" id="liste"></div><div class="lbl">Un mot (facultatif)</div><textarea name="note" maxlength="500" placeholder="Par exemple : plutôt en fin de journée"></textarea>' +
       '<button type="submit" id="envoi" disabled>Envoyer</button></form><a class="b d" href="' + action + '">Revenir aux créneaux proposés</a>', SCRIPT_CALENDRIER));
   }
   const creneau = (tour.creneaux || [])[Number(c)];
