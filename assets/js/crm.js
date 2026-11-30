@@ -2117,6 +2117,48 @@
   }
   const JOURNEE_SECTIONS = [[1, 'À faire tout de suite'], [2, 'Aujourd’hui'], [3, 'Relances'], [4, 'Opportunités'], [5, 'Cette semaine']];
   const JOURNEE_CATS = { visite: ['Visites', 'calendar'], demande: ['Demandes', 'inbox'], modif: ['Modifications', 'building'], tache: ['Tâches', 'check'], relance: ['Relances', 'chat'], match: ['Matchs', 'tag'] };
+  // ---- Sélection privée (quelques biens choisis pour un membre) ----
+  const SELECTIONS_CACHE = {};
+  const surSeecretCrm = (b) => !!b.serverId && b.validation === 'valide' && b.surSeecret !== false && !b.archive && (b.statut === 'avant-premiere' || b.statut === 'ouvert');
+  function selectionModal(c, rec) {
+    const membre = c.serverId && c.serveurStatut === 'accepte';
+    const crit = rec || c;
+    const tous = ((state.biensServeur || []).concat(state.biens)).filter((b) => !b.archive && b.statut !== 'vendu');
+    const compatibles = tous.filter((b) => correspond(b, crit)).map((b) => ({ b: b, score: scoreBien(b, crit) })).sort((x, y) => y.score - x.score);
+    const enLigne = compatibles.filter((x) => surSeecretCrm(x.b)); const horsLigne = compatibles.filter((x) => !surSeecretCrm(x.b)).slice(0, 6);
+    const ligne = (x, coche, actif) => '<label class="se-sel-bien' + (actif ? '' : ' off') + '"><input type="checkbox" data-sel-bien="' + esc(x.b.serverId || '') + '"' + (coche ? ' checked' : '') + (actif ? '' : ' disabled') + '/>' +
+      '<img class="se-thumb" src="' + photo(x.b) + '" alt="" style="width:44px;height:44px;flex:0 0 44px"/>' +
+      '<span style="flex:1;min-width:0"><b>' + esc(x.b.titre || 'Bien') + '</b><span class="se-hint" style="display:block">' + euro(haiPour(x.b, c)) + ' HAI · ' + num(x.b.surface || 0) + ' m² · ' + esc(qLabel(x.b.quartier)) + (actif ? '' : ' · pas encore en ligne sur Seecret') + '</span></span>' + scoreTag(x.score) + '</label>';
+    const msg = 'Bonjour ' + (c.prenom || '') + ',\n\nVoici quelques biens choisis pour vous, qui correspondent à votre recherche. Dites-moi ceux que vous souhaitez visiter.\n\n' + ((state.agent.prenom || '') + ' ' + (state.agent.nom || '')).trim();
+    return '<div class="se-selection"><h3>Sélection privée pour ' + esc(nomClient(c)) + '</h3>' +
+      '<p class="se-muted">Choisissez 1 à 6 biens : ils arrivent dans son espace avec votre mot, et il reçoit un email. Vous saurez quand il l’ouvre.</p>' +
+      (membre ? '' : '<div class="se-note" style="margin:10px 0">' + esc(nomClient(c)) + ' n’a pas encore accès à son espace : validez d’abord son adhésion pour lui envoyer une sélection.</div>') +
+      (enLigne.length ? '<div class="se-sel-liste">' + enLigne.slice(0, 12).map((x, i) => ligne(x, i < 3, true)).join('') + '</div>' : '<p class="se-hint" style="margin:12px 0">Aucun bien en ligne sur Seecret ne correspond à ' + (rec ? 'cette recherche' : 'ses critères') + ' pour l’instant.</p>') +
+      (horsLigne.length ? '<p class="se-hint" style="margin:12px 0 6px">Correspondent aussi, mais pas encore en ligne (à valider d’abord) :</p><div class="se-sel-liste">' + horsLigne.map((x) => ligne(x, false, false)).join('') + '</div>' : '') +
+      '<div class="se-field full" style="margin-top:12px"><label>Votre mot</label><textarea class="se-input" rows="5" data-sel-message>' + esc(msg) + '</textarea></div>' +
+      '<div class="se-modal-foot"><button class="se-btn ghost" type="button" data-act="modal-close">Annuler</button>' +
+        '<button class="se-btn" type="button" data-act="selection-envoyer" data-id="' + esc(c.id) + '"' + (membre && enLigne.length ? '' : ' disabled') + '>Envoyer la sélection</button></div></div>';
+  }
+  async function chargerSelections(lid) {
+    if (!lid || SELECTIONS_CACHE[lid]) return;
+    SELECTIONS_CACHE[lid] = { charge: true };
+    try { const r = await fetch('/api/selections?leadId=' + encodeURIComponent(lid)); const j = await r.json(); SELECTIONS_CACHE[lid] = r.ok ? j : { erreur: j.error || 'Indisponible' }; }
+    catch (e) { SELECTIONS_CACHE[lid] = { erreur: 'Serveur injoignable' }; }
+    render();
+  }
+  function carteSelections(c) {
+    if (!c.serverId || c.type === 'vendeur') return '';
+    const S2 = SELECTIONS_CACHE[c.serverId];
+    if (!S2) chargerSelections(c.serverId);
+    const liste = (S2 && S2.selections) || [];
+    return '<div class="se-card"><div class="se-row" style="justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">Sélections privées</h3>' +
+        '<button class="se-btn ghost sm" data-act="selection-preparer" data-id="' + esc(c.id) + '">Préparer une sélection</button></div>' +
+      (!S2 || S2.charge ? '<p class="se-hint" style="margin-top:8px">Chargement…</p>' : S2.erreur ? '<p class="se-hint" style="margin-top:8px">' + esc(S2.erreur) + '</p>' :
+        liste.length ? '<div style="display:grid;gap:8px;margin-top:10px">' + liste.slice(0, 6).map((x) => '<div class="se-retour"><div class="se-retour-qui"><div>' + x.biens.length + ' bien' + (x.biens.length > 1 ? 's' : '') + ' · ' + dCourt(x.cree) + '</div><div class="se-hint">' + esc(x.titres.join(' · ')) + '</div></div>' +
+          (x.ouverteLe ? '<span class="se-badge open">Ouverte le ' + dCourt(x.ouverteLe) + '</span>' : '<span class="se-badge warn">Pas encore ouverte</span>') + '</div>').join('') + '</div>'
+        : '<p class="se-hint" style="margin-top:8px">Aucune sélection envoyée pour l’instant.</p>') +
+    '</div>';
+  }
   // ---- Alertes de pilotage : mandats à échéance, acquéreurs inactifs, prêts ----
   let ALERTES = null; let ALERTES_AT = 0; let ALERTES_CHARGE = false;
   async function chargerAlertes() {
@@ -5717,6 +5759,7 @@
             (!activites.length && !visites.length && !demandes.length && !offres.length ? '<p class="se-muted">Aucune activité.</p>' : '') +
           '</div></div>' +
           (c.serverId && !estCandidatOuMembre(c) ? '<div class="se-card"><h3>Lead ajouté par l’agence</h3><p class="se-hint" style="margin-top:8px">' + esc(c.source || 'Ajout manuel') + ' · aucune demande d’adhésion. Ce lead n’a pas accès à la plateforme et n’apparaît pas dans les candidatures.</p></div>' : '') +
+          carteSelections(c) +
           (c.serverId && estCandidatOuMembre(c) ? '<div class="se-card"><h3>Accès & documents du membre</h3>' +
             '<div class="se-row" style="justify-content:space-between;margin-top:10px"><span class="se-hint">Accès</span>' +
               (c.serveurStatut === 'accepte' ? '<span class="se-badge open">Validé</span>' : '<span class="se-badge warn">En attente</span>') + '</div>' +
@@ -5812,7 +5855,7 @@
   // s'ajoutent tout seuls.
   const RETOURS_CACHE = {};
   const RETOUR_LIBELLES = { propose: 'Proposé, en attente', sans_reponse: 'Sans réponse', interesse: 'Intéressé', refuse: 'Pas intéressé', visite: 'Visite', offre: 'Offre' };
-  const CANAUX = { whatsapp: 'WhatsApp', email: 'Email', telephone: 'Téléphone', plateforme: 'Plateforme', visite: 'Sur place' };
+  const CANAUX = { whatsapp: 'WhatsApp', email: 'Email', telephone: 'Téléphone', plateforme: 'Plateforme', visite: 'Sur place', selection: 'Sélection privée' };
   async function chargerRetours(sid, force) {
     if (!sid || (RETOURS_CACHE[sid] && !force) || (RETOURS_CACHE[sid] || {}).charge) return;
     RETOURS_CACHE[sid] = Object.assign(RETOURS_CACHE[sid] || {}, { charge: true });
@@ -5856,7 +5899,7 @@
       '<div class="se-divider"></div>' +
       '<div class="se-row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="se-hint">Proposé à</span>' +
         '<select class="se-select sm" data-proposer-client style="flex:1;min-width:160px"><option value="">Choisir un acquéreur…</option>' + acquereurs.map((c) => '<option value="' + esc(c.id) + '">' + esc(nomClient(c)) + '</option>').join('') + '</select>' +
-        '<select class="se-select sm" data-proposer-canal style="width:auto">' + Object.keys(CANAUX).filter((k) => k !== 'plateforme').map((k) => '<option value="' + k + '">' + CANAUX[k] + '</option>').join('') + '</select>' +
+        '<select class="se-select sm" data-proposer-canal style="width:auto">' + Object.keys(CANAUX).filter((k) => k !== 'plateforme' && k !== 'selection').map((k) => '<option value="' + k + '">' + CANAUX[k] + '</option>').join('') + '</select>' +
         '<button class="se-btn ghost sm" data-act="proposition-ajouter" data-id="' + esc(b.serverId) + '">Ajouter</button></div>' +
     '</div>';
   }
@@ -7460,9 +7503,26 @@
     'suite-plus-tard-lead': (el, id) => { modal = null; render(); location.hash = '#/client/' + id; },
     'suite-plus-tard-bien': (el, id) => { modal = null; render(); location.hash = '#/bien/' + id; },
     'recherche-envoyer': (el, id) => {
-      const rec = recherche(id);
-      const n = biensCompatibles(rec, 40).length;
-      toast('Sélection de ' + n + ' bien(s) envoyée à ' + nomClient(client(rec.clientId)) + ' (simulation).', 'ok');
+      const rec = recherche(id); const c = rec && client(rec.clientId);
+      if (!c) return;
+      modalLarge = true; modal = selectionModal(c, rec); render();
+    },
+    'selection-preparer': (el, cid) => {
+      const c = client(cid); if (!c) return;
+      const rec = (state.recherchesServeur || []).concat(state.recherches).find((r) => (r.clientId === c.id || r.clientId === c.serverId) && !r.archive);
+      modalLarge = true; modal = selectionModal(c, rec || null); render();
+    },
+    'selection-envoyer': async (el, cid) => {
+      const c = client(cid); const zone = el.closest('.se-selection');
+      const ids = Array.from(zone.querySelectorAll('input[data-sel-bien]:checked')).map((x) => x.getAttribute('data-sel-bien'));
+      if (!ids.length) { toast('Cochez au moins un bien.', 'warn'); return; }
+      el.disabled = true;
+      try {
+        const r = await fetch('/api/selections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ leadId: c.serverId, bienIds: ids, message: zone.querySelector('[data-sel-message]').value, signature: ((state.agent.prenom || '') + ' ' + (state.agent.nom || '')).trim() }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Envoi impossible');
+        modal = null; delete SELECTIONS_CACHE[c.serverId]; ids.forEach((sid) => { delete RETOURS_CACHE[sid]; });
+        toast('Sélection de ' + j.selection.biens.length + ' bien(s) envoyée à ' + nomClient(c) + '.', 'ok'); render();
+      } catch (e) { el.disabled = false; toast('Erreur : ' + e.message, 'warn'); }
     },
     'visite-nouvelle': (el, id) => { modal = visiteModal({ clientId: el.getAttribute('data-id') === 'null' ? '' : (client(id) ? id : ''), bienId: el.getAttribute('data-bien') || '' }); render(); },
     'visites-nouvelle': () => { modal = visiteModal({}); render(); },

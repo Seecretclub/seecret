@@ -772,3 +772,9 @@ body.se-maps-open { overflow: hidden; }
 .se-chip.se-chip-non[aria-pressed="true"] { background: #f7e4e0; border-color: #c97b6c; color: #8a2f22; }
 .se-compteur { background: var(--color-sand, #f4f1ec); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }
 .se-compteur b { font-family: var(--font-serif); font-weight: 420; font-size: 18px; }
+
+/* Sélection privée */
+.se-sel-liste { display: grid; gap: 8px; margin-top: 10px; }
+.se-sel-bien { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--color-stroke-faint, #eeebe6); border-radius: 12px; cursor: pointer; }
+.se-sel-bien.off { opacity: .55; cursor: default; }
+.se-sel-bien b { font-weight: 500; font-size: 14px; }

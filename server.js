@@ -229,6 +229,7 @@ function readDb() {
   db.activites = Array.isArray(db.activites) ? db.activites : [];
   db.rappels = Array.isArray(db.rappels) ? db.rappels : [];
   db.propositions = Array.isArray(db.propositions) ? db.propositions : [];
+  db.selections = Array.isArray(db.selections) ? db.selections : [];
   db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
   // Migration : relie chaque bien/recherche à son lead (leadId) via l'email si manquant.
   db.biens.forEach((b) => {
@@ -1965,7 +1966,7 @@ app.post('/api/biens/:id/propositions', requireAdmin, (req, res) => {
   const nom = String(body.nom || '').trim().slice(0, 80) || (leadId ? nomComplet(db.leads.find((l) => l.id === leadId)) : '');
   if (!leadId && !clientCrm) return res.status(400).json({ error: 'Acquéreur manquant.' });
   if (leadId && leadId === b.leadId) return res.status(400).json({ error: 'C’est le propriétaire de ce bien.' });
-  const canal = ['whatsapp', 'email', 'telephone', 'plateforme', 'visite'].indexOf(body.canal) > -1 ? body.canal : 'email';
+  const canal = ['whatsapp', 'email', 'telephone', 'plateforme', 'visite', 'selection'].indexOf(body.canal) > -1 ? body.canal : 'email';
   let p = db.propositions.find((x) => x.bienId === b.id && (leadId ? x.leadId === leadId : x.clientCrm === clientCrm));
   if (p) { p.canal = canal; p.at = nowISO(); }
   else { p = { id: uid('pp'), bienId: b.id, leadId: leadId, clientCrm: clientCrm, nom: nom, canal: canal, at: nowISO(), retour: 'propose', motif: '', siBaisse: false, par: nomComplet(req.lead) }; db.propositions.push(p); }
@@ -2154,6 +2155,68 @@ function alertesPilotage(db) {
 }
 app.get('/api/alertes', requireAdmin, (req, res) => {
   res.json(Object.assign({ ok: true }, alertesPilotage(readDb())));
+});
+
+// ---- Sélection privée : l'agent choisit quelques biens pour un membre ----
+// Envoyée dans son espace (notification + email), avec un mot de l'agent ; on
+// sait quand il l'a ouverte. Chaque bien compte comme une proposition.
+function selectionPourMembre(db, sel, lead) {
+  return { id: sel.id, message: sel.message || '', par: sel.par || '', cree: sel.cree, ouverteLe: sel.ouverteLe || null,
+    biens: sel.biens.map((id) => db.biens.find((b) => b.id === id)).filter((b) => bienSurPlateforme(b)).map((b) => bienCatalogue(b, lead, false)) };
+}
+app.post('/api/selections', requireAdmin, (req, res) => {
+  const db = readDb(); const body = req.body || {};
+  const lead = db.leads.find((l) => l.id === body.leadId);
+  if (!lead) return res.status(404).json({ error: 'Membre introuvable.' });
+  if (lead.statut !== 'accepte') return res.status(400).json({ error: 'Ce lead n’a pas encore accès à son espace : validez d’abord son adhésion.' });
+  const ids = (Array.isArray(body.bienIds) ? body.bienIds : []).map(String).filter((id, i, a) => a.indexOf(id) === i);
+  const biens = ids.map((id) => db.biens.find((b) => b.id === id)).filter((b) => bienSurPlateforme(b) && b.leadId !== lead.id);
+  if (!biens.length) return res.status(400).json({ error: 'Choisissez au moins un bien en ligne sur Seecret.' });
+  if (biens.length > 6) return res.status(400).json({ error: '6 biens maximum par sélection.' });
+  const auteur = String(body.signature || '').trim().slice(0, 80) || nomComplet(req.lead);
+  const sel = { id: uid('sel'), leadId: lead.id, biens: biens.map((b) => b.id), message: String(body.message || '').trim().slice(0, 1200), par: auteur, cree: nowISO(), ouverteLe: null };
+  db.selections.push(sel);
+  biens.forEach((b) => {
+    const p = db.propositions.find((x) => x.bienId === b.id && x.leadId === lead.id);
+    if (p) { p.canal = 'selection'; p.at = nowISO(); }
+    else db.propositions.push({ id: uid('pp'), bienId: b.id, leadId: lead.id, clientCrm: '', nom: nomComplet(lead), canal: 'selection', at: nowISO(), retour: 'propose', motif: '', siBaisse: false, par: auteur });
+  });
+  logActivite(db, { leadId: lead.id, type: 'selection', auteur: auteur, detail: 'Sélection privée de ' + biens.length + ' bien' + (biens.length > 1 ? 's' : '') + ' envoyée' });
+  const lien = originOf(req) + '/espace.html#/selection/' + sel.id;
+  db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
+  db.notifications.push({ id: uid('ntf'), leadId: lead.id, email: lead.email || '', titre: 'Une sélection privée pour vous', message: auteur + ' a choisi ' + biens.length + ' bien' + (biens.length > 1 ? 's' : '') + ' pour vous.', lien: lien, lue: false, type: 'selection', cree: nowISO() });
+  writeDb(db);
+  if (mailer && lead.email) {
+    const liste = biens.map((b) => '<li style="margin:6px 0;">' + escHtml(b.titre || 'Un bien du club') + ' · ' + escHtml(prixHai(b.prix, tauxHonorairesPour(b, lead, false)).toLocaleString('fr-FR')) + ' €</li>').join('');
+    const html = escHtml(auteur) + ' a sélectionné pour vous ' + biens.length + ' bien' + (biens.length > 1 ? 's' : '') + ' du club, en toute confidentialité.' +
+      (sel.message ? '<br><br><i>« ' + escHtml(sel.message).replace(/\n/g, '<br>') + ' »</i>' : '') + '<ul style="padding-left:18px;margin:16px 0;color:#141210;">' + liste + '</ul>' +
+      '<a href="' + lien + '" style="display:inline-block;background:#141210;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-family:Arial,sans-serif;font-size:14px;">Découvrir ma sélection</a>';
+    mailer.sendMail({ from: '"' + auteur.replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', to: lead.email, replyTo: CONTACT_EMAIL, subject: 'Votre sélection privée Seecret', html: emailValidationLegere(escHtml(lead.prenom || ''), html) })
+      .catch((err) => console.error('[selection] email échoué :', err.message));
+  }
+  res.json({ ok: true, selection: sel });
+});
+app.get('/api/selections', requireAdmin, (req, res) => {
+  const db = readDb(); const leadId = String(req.query.leadId || '');
+  const liste = db.selections.filter((s2) => !leadId || s2.leadId === leadId).slice().reverse().map((s2) => Object.assign({}, s2, {
+    titres: s2.biens.map((id) => { const b = db.biens.find((x) => x.id === id); return b ? (b.titre || b.adresse || 'Bien') : 'Bien retiré'; })
+  }));
+  res.json({ ok: true, selections: liste });
+});
+app.get('/api/mes-selections', requireAuth, (req, res) => {
+  const db = req.db;
+  res.json({ ok: true, selections: db.selections.filter((s2) => s2.leadId === req.lead.id).slice().reverse().map((s2) => selectionPourMembre(db, s2, req.lead)) });
+});
+app.post('/api/mes-selections/:id/vue', requireAuth, (req, res) => {
+  const db = req.db;
+  const sel = db.selections.find((s2) => s2.id === req.params.id && s2.leadId === req.lead.id);
+  if (!sel) return res.status(404).json({ error: 'Sélection introuvable.' });
+  if (!sel.ouverteLe) {
+    sel.ouverteLe = nowISO();
+    logActivite(db, { leadId: req.lead.id, type: 'selection_ouverte', auteur: nomComplet(req.lead), detail: 'Sélection privée ouverte' });
+    writeDb(db);
+  }
+  res.json({ ok: true, ouverteLe: sel.ouverteLe });
 });
 
 // Étapes de découverte vues par le membre (fenêtre de bienvenue, visite guidée).

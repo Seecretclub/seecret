@@ -540,6 +540,7 @@
           '<div class="ed-menu-list' + (state.__menuOuvert ? ' open' : '') + '" role="menu">' +
             '<a role="menuitem" href="#/mon-bien" class="' + (r.name === 'mon-bien' ? 'active' : '') + '">Mon bien</a>' +
             '<a role="menuitem" href="#/recherche" class="' + (r.name === 'recherche' ? 'active' : '') + '">Ma recherche</a>' +
+            ((state.selections || []).length ? '<a role="menuitem" href="#/selection" class="' + (r.name === 'selection' ? 'active' : '') + '">Ma sélection privée' + ((state.selections || []).some((x) => !x.ouverteLe) ? ' •' : '') + '</a>' : '') +
             '<a role="menuitem" href="#/profil" class="' + (r.name === 'profil' ? 'active' : '') + '">Mon profil</a>' +
             '<div class="ed-menu-sep"></div>' +
             '<a role="menuitem" href="#" data-act="bienvenue-revoir">Revoir la présentation</a>' +
@@ -1535,7 +1536,9 @@ function edStat(label, value) {
     }).join('');
     const mb = j.monBien;
     const agent = (j.agent && j.agent.nom) || 'votre agent';
-    return '<section class="ed-journal" style="margin-bottom:26px">' +
+    const selNouvelle = (state.selections || []).find((x) => !x.ouverteLe);
+    return (selNouvelle ? '<a class="ed-panel ed-sel-bandeau" href="#/selection/' + esc(selNouvelle.id) + '" style="display:block;margin-bottom:18px;text-decoration:none;color:inherit"><span class="ed-kicker">Nouveau</span><div style="margin-top:6px;font-size:17px">' + esc(selNouvelle.par || 'Votre agent') + ' a choisi ' + selNouvelle.biens.length + ' bien' + (selNouvelle.biens.length > 1 ? 's' : '') + ' pour vous →</div></a>' : '') +
+      '<section class="ed-journal" style="margin-bottom:26px">' +
       '<div class="ed-j-tete"><div><span class="ed-kicker">Journal de bord</span><h2 class="ed-title" style="font-size:26px;margin:4px 0 0">Où en sont vos projets</h2></div>' +
         '<button type="button" class="ed-agent" data-act="chat-ouvrir"><span class="ed-avatar">' + esc(agent.split(' ').map((x) => x.charAt(0)).join('').slice(0, 2).toUpperCase()) + '</span><span><small>Votre agent</small><b>' + esc(agent) + '</b></span><span class="se-btn sm">Écrire' + (j.messagesNonLus ? ' · ' + j.messagesNonLus : '') + '</span></button>' +
       '</div>' +
@@ -1710,6 +1713,21 @@ function edStat(label, value) {
       '</div>';
   }
 
+  // Sélection privée préparée par l'agent : son mot, puis les biens choisis.
+  function edViewSelection(r) {
+    const liste = state.selections || [];
+    const sel = (r && r.param ? liste.find((x) => x.id === r.param) : null) || liste[0];
+    if (!sel) return edHead('Sélection privée', 'Votre agent', '') + '<div class="ed-panel"><p class="se-muted">Votre agent ne vous a pas encore envoyé de sélection. Elle apparaîtra ici dès qu’il aura repéré des biens pour vous.</p></div>';
+    if (!sel.ouverteLe && !sel.__vu) {
+      sel.__vu = true;
+      API.send('POST', '/api/mes-selections/' + encodeURIComponent(sel.id) + '/vue').then((x) => { sel.ouverteLe = x.ouverteLe; }).catch(() => {});
+    }
+    const autres = liste.filter((x) => x.id !== sel.id);
+    return edHead('Sélection privée', 'Choisie pour vous par ' + esc(sel.par || 'votre agent'), dateFR(sel.cree) + ' · ' + sel.biens.length + ' bien' + (sel.biens.length > 1 ? 's' : '')) +
+      (sel.message ? '<div class="ed-panel" style="margin-bottom:18px"><p style="margin:0;white-space:pre-line">' + esc(sel.message) + '</p></div>' : '') +
+      (sel.biens.length ? '<div class="ed-grid">' + sel.biens.map((b) => edCard(b)).join('') + '</div>' : '<div class="ed-panel"><p class="se-muted">Les biens de cette sélection ne sont plus disponibles.</p></div>') +
+      (autres.length ? '<div class="ed-panel" style="margin-top:18px"><span class="ed-kicker">Sélections précédentes</span>' + autres.slice(0, 6).map((x) => '<p style="margin:8px 0 0"><a href="#/selection/' + esc(x.id) + '">' + dateFR(x.cree) + ' · ' + x.biens.length + ' bien' + (x.biens.length > 1 ? 's' : '') + '</a></p>').join('') + '</div>' : '');
+  }
   function edViewRecherche() {
     const rec = state.recherche || {};
     const chip = (name, value, label, checked, type) =>
@@ -1827,6 +1845,7 @@ function edStat(label, value) {
       accueil: edViewAccueil,
       'mon-bien': edViewMonBien,
       'recherche': edViewRecherche,
+      selection: edViewSelection,
       catalogue: edViewCatalogue,
       favoris: edViewFavoris,
       gazette: edViewGazette,
@@ -2068,6 +2087,7 @@ function edStat(label, value) {
       state.__tour = null;
       try { const b = await API.get('/api/mon-bien'); state.monBien = b.bien ? Object.assign({ mien: true }, b.bien) : null; } catch (e) { /* pas de bien */ }
       try { const c = await API.get('/api/catalogue'); state.biens = c.biens || []; state.avis = c.avis || {}; state.motifsAvis = c.motifsAvis || state.motifsAvis; } catch (e) { /* catalogue indisponible */ }
+      try { const sl = await API.get('/api/mes-selections'); state.selections = sl.selections || []; } catch (e) { state.selections = []; }
       try { const r = await API.get('/api/mon-recherche'); state.recherche = Object.assign({}, state.recherche, r.recherche); state.criteresPlus = r.criteresPlus || state.criteresPlus; state.criteresRedhib = r.criteresRedhib || state.criteresRedhib; } catch (e) { /* pas de recherche */ }
       try { const d = await API.get('/api/documents'); state.docs = d.documents || []; } catch (e) { /* pas de docs */ }
       try { const n = await API.get('/api/mes-notifications'); state.mesNotifications = n.notifications || []; } catch (e) { /* pas de notifications */ }
