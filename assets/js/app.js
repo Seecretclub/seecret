@@ -827,7 +827,7 @@ function edStat(label, value) {
     let n = 0;
     ['statut', 'prixMin', 'prixMax', 'etageMin', 'etageMax', 'epoque'].forEach((k) => { if (f[k] !== undefined && f[k] !== '') n++; });
     if ((f.types || []).length) n++;
-    if ((f.arr || []).length) n++;
+    // Les secteurs sont choisis dans la barre du haut : pas comptés dans « Filtres ».
     if (f.exterieur) n++;
     if (f.piecesMin) n++;
     if (f.chambresMin) n++;
@@ -889,7 +889,11 @@ function edStat(label, value) {
     const champ = (k, label, ph) => '<label class="ed-f"><span>' + label + '</span><input class="se-input" type="number" inputmode="numeric" min="0" data-filter="' + k + '" placeholder="' + ph + '" value="' + esc(f[k] == null ? '' : f[k]) + '"/></label>';
     return '<section class="ed-filtres' + (state.__filtresOuverts ? ' ouverts' : '') + '" id="catalogue" data-tour="filtres">' +
       '<div class="ed-filtres-top">' +
-        '<input class="se-input se-search" data-filter="q" placeholder="Rechercher un bien, un quartier…" value="' + esc(f.q || '') + '"/>' +
+        // Recherche par secteur : arrondissements, villes, quartiers (plusieurs possibles).
+        '<div class="ed-arr ed-secteurs">' +
+          (f.arr || []).map((id) => '<button type="button" class="ed-chip on" data-act="f-arr-del" data-id="' + id + '" aria-label="Retirer ' + esc(nomQuartier(id)) + '">' + esc(nomQuartier(id)) + ' ×</button>').join('') +
+          '<div class="ed-arr-saisie"><input class="se-input se-search" data-arr-input autocomplete="off" placeholder="' + ((f.arr || []).length ? 'Ajouter un secteur…' : 'Secteur : 11, 75016, Marais, Neuilly…') + '" aria-label="Rechercher un secteur"/><div class="ed-suggest" data-arr-suggest hidden></div></div>' +
+        '</div>' +
         '<label class="ed-tri"><span>Trier</span><select class="se-select" data-filter="tri">' +
           [['recent', 'Plus récents'], ['prix-asc', 'Prix croissant'], ['prix-desc', 'Prix décroissant'], ['surface', 'Plus grandes surfaces'], ['m2', 'Prix au m² le plus bas'], ['suivis', 'Plus suivis']]
             .map((o) => '<option value="' + o[0] + '"' + ((f.tri || 'recent') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
@@ -903,11 +907,6 @@ function edStat(label, value) {
           champ('prixMin', 'Prix min (€)', 'Aucun') + champ('prixMax', 'Prix max (€)', 'Aucun') +
           champ('etageMin', 'Étage min', 'RDC') + champ('etageMax', 'Étage max', 'Aucun') +
         '</div>' +
-        '<div class="ed-f-ligne"><span class="ed-f-titre">Arrondissements</span>' +
-          '<div class="ed-arr">' +
-            (f.arr || []).map((id) => '<button type="button" class="ed-chip on" data-act="f-arr-del" data-id="' + id + '">' + esc(nomQuartier(id)) + ' ×</button>').join('') +
-            '<div class="ed-arr-saisie"><input class="se-input" data-arr-input autocomplete="off" placeholder="Tapez 11, 75016, Marais…" aria-label="Ajouter un arrondissement"/><div class="ed-suggest" data-arr-suggest hidden></div></div>' +
-          '</div></div>' +
         '<div class="ed-f-ligne ed-f-mix">' +
           '<div><span class="ed-f-titre">Époque</span><div class="ed-chips">' + chipAct('f-epoque', '', 'Toutes', !f.epoque) + chipAct('f-epoque', 'ancien', 'Ancien', f.epoque === 'ancien') + chipAct('f-epoque', 'recent', 'Récent', f.epoque === 'recent') + '</div></div>' +
           '<div><span class="ed-f-titre">Extérieur</span><div class="ed-chips">' + chipAct('f-ext', '1', 'Avec extérieur', !!f.exterieur) + '</div></div>' +
@@ -2109,6 +2108,7 @@ function edStat(label, value) {
   async function demarrer() {
     // Les filtres du catalogue s'ouvrent seulement sur demande (jamais ouverts d'office à l'arrivée).
     state.__filtresOuverts = false;
+    if (state.__filtres && state.__filtres.q) delete state.__filtres.q; // ancienne recherche par nom de bien
     const token = new URLSearchParams(location.search).get('token');
     if (token) {
       try {
@@ -3605,7 +3605,7 @@ function edStat(label, value) {
       const boite = e.target.parentNode.querySelector('[data-arr-suggest]');
       const sugg = suggestionsArr(e.target.value);
       boite.innerHTML = sugg.map((x, i) => '<button type="button" class="' + (i === 0 ? 'on' : '') + '" data-act="f-arr-add" data-id="' + x.id + '">' + esc(x.libelle) + '</button>').join('') ||
-        (e.target.value.trim() ? '<span class="se-hint">Aucun arrondissement ne correspond.</span>' : '');
+        (e.target.value.trim() ? '<span class="se-hint">Aucun secteur ne correspond.</span>' : '');
       boite.hidden = !e.target.value.trim();
       return;
     }
