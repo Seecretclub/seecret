@@ -1303,6 +1303,7 @@
           return '';
         case 'vous':
           if ((r.vous.nature === 'sci' || r.vous.nature === 'societe') && !String(r.vous.raisonSociale || '').trim()) return 'Indiquez la raison sociale de la société.';
+          if (!r.vous.civilite) return 'Indiquez votre civilité (Madame ou Monsieur).';
           if (!r.vous.prenom || !r.vous.nom) return 'Indiquez votre prénom et votre nom.';
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(r.vous.email)) return 'Indiquez un email valide.';
           if (/@(example\.(com|org|net)|test\.com|localhost|invalid\.com|mailinator\.com)$/i.test(r.vous.email)) return 'Utilisez une adresse email réelle (les adresses de test ne sont pas acceptées).';
