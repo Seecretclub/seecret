@@ -5724,6 +5724,60 @@
       '<div class="se-bien-grid">' + list.map(carteBien).join('') + '</div>';
   }
 
+  // ---- Retours acquéreurs (proposé, intéressé, refusé, visite, offre) ----
+  // Chargés depuis le serveur à l'ouverture de la fiche ; chaque changement est
+  // enregistré tout de suite. Les suivis, visites et offres de la plateforme
+  // s'ajoutent tout seuls.
+  const RETOURS_CACHE = {};
+  const RETOUR_LIBELLES = { propose: 'Proposé, en attente', sans_reponse: 'Sans réponse', interesse: 'Intéressé', refuse: 'Pas intéressé', visite: 'Visite', offre: 'Offre' };
+  const CANAUX = { whatsapp: 'WhatsApp', email: 'Email', telephone: 'Téléphone', plateforme: 'Plateforme', visite: 'Sur place' };
+  async function chargerRetours(sid, force) {
+    if (!sid || (RETOURS_CACHE[sid] && !force) || (RETOURS_CACHE[sid] || {}).charge) return;
+    RETOURS_CACHE[sid] = Object.assign(RETOURS_CACHE[sid] || {}, { charge: true });
+    try {
+      const r = await fetch('/api/biens/' + encodeURIComponent(sid) + '/retours');
+      const j = await r.json();
+      RETOURS_CACHE[sid] = r.ok ? j : { erreur: j.error || 'Indisponible' };
+    } catch (e) { RETOURS_CACHE[sid] = { erreur: 'Serveur injoignable' }; }
+    render();
+  }
+  async function envoyerRetours(sid, methode, url, corps) {
+    try {
+      const r = await fetch(url, { method: methode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(corps) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Erreur serveur');
+      RETOURS_CACHE[sid] = j; render(); return j;
+    } catch (e) { toast('Erreur : ' + e.message, 'warn'); return null; }
+  }
+  function carteRetours(b) {
+    if (!b.serverId) return '';
+    const R = RETOURS_CACHE[b.serverId];
+    if (!R || R.charge) { chargerRetours(b.serverId); return '<div class="se-card"><h3>Retours acquéreurs</h3><p class="se-hint" style="margin-top:8px">Chargement…</p></div>'; }
+    if (R.erreur) return '<div class="se-card"><h3>Retours acquéreurs</h3><p class="se-hint" style="margin-top:8px">' + esc(R.erreur) + '</p></div>';
+    const st = R.stats || {}; const motifs = R.motifs || [];
+    const chiffre = (n, l, cls) => '<div class="se-retour-n' + (cls ? ' ' + cls : '') + '"><b>' + (n || 0) + '</b><span>' + l + '</span></div>';
+    const acquereurs = state.clients.filter((c) => c.type !== 'vendeur' && !c.archive).sort((x, y) => nomClient(x).localeCompare(nomClient(y)));
+    const lienClient = (p) => { const c = p.leadId ? state.clients.find((x) => x.serverId === p.leadId) : client(p.clientCrm); return c ? '<a href="#/client/' + c.id + '">' + esc(p.nom || nomClient(c)) + '</a>' : esc(p.nom || 'Acquéreur'); };
+    const motifsTxt = Object.keys(st.motifs || {}).sort((x, y) => st.motifs[y] - st.motifs[x]).map((m) => esc(m) + ' (' + st.motifs[m] + ')').join(' · ');
+    return '<div class="se-card"><h3>Retours acquéreurs</h3>' +
+      '<div class="se-retours-n">' + chiffre(st.proposes, 'proposé' + (st.proposes > 1 ? 's' : '')) + chiffre(st.interesses, 'intéressé' + (st.interesses > 1 ? 's' : ''), 'ok') + chiffre(st.enAttente, 'en attente') + chiffre(st.sansReponse, 'sans réponse') + chiffre(st.refus, 'pas intéressé' + (st.refus > 1 ? 's' : ''), 'ko') + chiffre(st.visites, 'visite' + (st.visites > 1 ? 's' : '')) + chiffre(st.offres, 'offre' + (st.offres > 1 ? 's' : ''), 'ok') + chiffre(st.siBaisse, 'si baisse de prix', 'warn') + '</div>' +
+      (motifsTxt ? '<p class="se-hint" style="margin:10px 0 0">Raisons des refus : ' + motifsTxt + '</p>' : '') +
+      ((R.liste || []).length ? '<div class="se-retours-liste">' + R.liste.map((p) => {
+        const val = p.etat === 'sans_reponse' ? 'propose' : p.etat;
+        return '<div class="se-retour">' +
+          '<div class="se-retour-qui"><div>' + lienClient(p) + '</div><div class="se-hint">' + esc(CANAUX[p.canal] || p.canal || '') + (p.at ? ' · ' + dCourt(p.at) : '') + (p.parMembre ? ' · avis donné par le membre' : '') + (p.suit ? ' · suit le bien' : '') + '</div></div>' +
+          '<select class="se-select sm" data-retour="retour" data-bien="' + esc(b.serverId) + '" data-id="' + esc(p.id) + '">' + ['propose', 'interesse', 'refuse', 'visite', 'offre'].map((k) => '<option value="' + k + '"' + (val === k ? ' selected' : '') + '>' + (k === 'propose' && p.etat === 'sans_reponse' ? 'Sans réponse' : RETOUR_LIBELLES[k]) + '</option>').join('') + '</select>' +
+          (val === 'refuse' ? '<select class="se-select sm" data-retour="motif" data-bien="' + esc(b.serverId) + '" data-id="' + esc(p.id) + '"><option value="">Raison…</option>' + motifs.map((m) => '<option' + (p.motif === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select>' : '') +
+          '<label class="se-retour-baisse"><input type="checkbox" data-retour="siBaisse" data-bien="' + esc(b.serverId) + '" data-id="' + esc(p.id) + '"' + (p.siBaisse ? ' checked' : '') + '/> si baisse de prix</label>' +
+        '</div>';
+      }).join('') + '</div>' : '<p class="se-hint" style="margin-top:10px">Aucune proposition pour l’instant. Les envois par email, les boutons « Proposer » des rapprochements et l’activité des membres s’ajoutent ici.</p>') +
+      '<div class="se-divider"></div>' +
+      '<div class="se-row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="se-hint">Proposé à</span>' +
+        '<select class="se-select sm" data-proposer-client style="flex:1;min-width:160px"><option value="">Choisir un acquéreur…</option>' + acquereurs.map((c) => '<option value="' + esc(c.id) + '">' + esc(nomClient(c)) + '</option>').join('') + '</select>' +
+        '<select class="se-select sm" data-proposer-canal style="width:auto">' + Object.keys(CANAUX).filter((k) => k !== 'plateforme').map((k) => '<option value="' + k + '">' + CANAUX[k] + '</option>').join('') + '</select>' +
+        '<button class="se-btn ghost sm" data-act="proposition-ajouter" data-id="' + esc(b.serverId) + '">Ajouter</button></div>' +
+    '</div>';
+  }
   // Tous les prix d'un bien au même endroit : ce que veut le vendeur, ce que
   // l'estimation lui a proposé, le net vendeur retenu, les honoraires et le prix affiché.
   function cartePrixBien(b) {
@@ -5969,6 +6023,7 @@
         '</div>' +
         '<div class="se-grid" style="gap:18px">' +
           cartePrixBien(b) +
+          carteRetours(b) +
           carteLeBien(b) +
           carteSuiviAgence(b) +
           carteVerifsMarche(b) +
@@ -8011,6 +8066,13 @@
     'bodacc-verifier': () => { verifierBodacc(); },
     'robot-cascade': async (el) => { await enrichirCascade(el.getAttribute('data-id')); },
     'bien-maps': (el, id) => { const b = bien(id); if (b) ouvrirCarte(b); },
+    'proposition-ajouter': (el, sid) => {
+      const zone = el.closest('.se-row');
+      const c = client(zone.querySelector('[data-proposer-client]').value);
+      if (!c) { toast('Choisissez un acquéreur.', 'warn'); return; }
+      envoyerRetours(sid, 'POST', '/api/biens/' + encodeURIComponent(sid) + '/propositions', { leadId: c.serverId || '', clientCrm: c.serverId ? '' : c.id, nom: nomClient(c), canal: zone.querySelector('[data-proposer-canal]').value })
+        .then((j) => { if (j) toast('Proposition enregistrée.', 'ok'); });
+    },
     'radar-maps': (el, id) => {
       const F = radar.fiches[id]; const x = F && F.fiche; if (!x) return;
       ouvrirCarte({ id: x.id, adresse: x.adresse, codePostal: x.cp || '', ville: x.ville || '', coords: x.lat ? [x.lat, x.lon] : null });
@@ -8634,11 +8696,24 @@
   });
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('[data-match-propose]');
-    if (a) { state.matchsProposes = state.matchsProposes || {}; state.matchsProposes[a.getAttribute('data-match-propose')] = new Date().toISOString(); save(); setTimeout(render, 300); }
+    if (a) {
+      state.matchsProposes = state.matchsProposes || {}; state.matchsProposes[a.getAttribute('data-match-propose')] = new Date().toISOString(); save(); setTimeout(render, 300);
+      // Proposition enregistrée aussi sur le serveur (retours acquéreurs, rapport vendeur).
+      const parts = a.getAttribute('data-match-propose').split('|');
+      const b = ((state.biensServeur || []).concat(state.biens)).find((x) => (x.serverId || x.id) === parts[0]);
+      const c = state.clients.find((x) => (x.serverId || x.id) === parts[1]);
+      if (b && b.serverId && c) envoyerRetours(b.serverId, 'POST', '/api/biens/' + encodeURIComponent(b.serverId) + '/propositions', { leadId: c.serverId || '', clientCrm: c.serverId ? '' : c.id, nom: nomClient(c), canal: /wa\.me/.test(a.getAttribute('href') || '') ? 'whatsapp' : 'email' });
+    }
   }, true);
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (!t || !t.hasAttribute) return;
+    if (t.hasAttribute('data-retour')) {
+      const k = t.getAttribute('data-retour'); const sid = t.getAttribute('data-bien');
+      const corps = { id: t.getAttribute('data-id') }; corps[k] = k === 'siBaisse' ? t.checked : t.value;
+      envoyerRetours(sid, 'PATCH', '/api/biens/' + encodeURIComponent(sid) + '/retours', corps);
+      return;
+    }
     if (t.hasAttribute('data-video-opt')) { videoOptions(t.getAttribute('data-id'))[t.getAttribute('data-video-opt')] = t.checked; render(); return; }
     if (t.hasAttribute('data-video-format')) { videoOptions(t.getAttribute('data-id')).formats[t.getAttribute('data-video-format')] = t.checked; render(); return; }
     if (t.hasAttribute('data-coord-outil')) { radar.coordChoix = radar.coordChoix || {}; radar.coordChoix[t.getAttribute('data-coord-outil')] = t.checked; render(); }
