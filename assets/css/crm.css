@@ -767,3 +767,8 @@ body.se-maps-open { overflow: hidden; }
 .se-alerte-ligne:last-child { border-bottom: 0; }
 .se-alerte-ligne span { font-size: 12.5px; color: var(--color-taupe); }
 @media (max-width: 560px) { .se-alertes { grid-template-columns: 1fr; } .se-alerte { flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; } .se-alerte b { font-size: 22px; } }
+
+/* Critères rédhibitoires et compteur de recherche */
+.se-chip.se-chip-non[aria-pressed="true"] { background: #f7e4e0; border-color: #c97b6c; color: #8a2f22; }
+.se-compteur { background: var(--color-sand, #f4f1ec); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }
+.se-compteur b { font-family: var(--font-serif); font-weight: 420; font-size: 18px; }

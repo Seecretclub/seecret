@@ -407,6 +407,10 @@
       { id: '1950-2000', label: '1950 à 2000' },
       { id: 'apres-2000', label: 'Récent (après 2000)' }
     ];
+    // Critères en trois niveaux, comme dans le CRM : les critères classiques sont
+    // prioritaires, « les plus » valorisent un bien, un « rédhibitoire » l'écarte.
+    const CRITERES_PLUS = ['Balcon', 'Terrasse', 'Jardin', 'Ascenseur', 'Parking', 'Cave', 'Dernier étage', 'Calme', 'Lumineux', 'Vue', 'Parquet', 'Cheminée', 'Gardien', 'Rénové'];
+    const CRITERES_REDHIB = ['Rez-de-chaussée', 'Sans ascenseur (3e et plus)', 'Travaux importants', 'Vis-à-vis', 'DPE F ou G', 'Rue bruyante', 'Sans extérieur'];
     const DPE_MIN = [{ id: '', label: 'Indifférent' }].concat(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((c) => ({ id: c, label: c + ' ou mieux' })));
     const PHOTOS = ['home-1.jpg', 'ilesaintlouis-1.jpg', 'saintgermain-1.jpg', 'home-3.jpg', 'trocadero-1.jpg', 'home-6.jpg', 'home-jardin.jpg', 'marais-1.jpg'];
 
@@ -651,7 +655,7 @@
 
     const rep = {
       projet: null,
-      recherche: { types: [], quartiers: [], prixMin: '', prixMax: '', piecesMin: '', chambresMin: '', sdbMin: '', surfaceMin: '', surfaceMax: '', etageMin: '', etageMax: '', dernierEtageOk: false, dpe: '', epoque: '', etat: '', annexes: [], delai: '' },
+      recherche: { types: [], quartiers: [], prixMin: '', prixMax: '', piecesMin: '', chambresMin: '', sdbMin: '', surfaceMin: '', surfaceMax: '', etageMin: '', etageMax: '', dernierEtageOk: false, dpe: '', epoque: '', etat: '', annexes: [], plus: [], redhibitoires: [], delai: '' },
       budget: { apport: '', financement: '', courtier: false, bienAVendre: false },
       bien: { adresse: '', codePostal: '', ville: '', lat: null, lon: null, type: '', quartier: '', surface: '', pieces: '', chambres: '', sdb: '', etage: '', anneeConstruction: '', dpe: '', ges: '', etat: '', exterieur: '', surfaceExterieur: '', annexes: [], charges: '', description: '', coupDeCoeur: '', photos: [] },
       vente: { prix: '', delai: '', dejaEnVente: '', mandat: '', motif: '' },
@@ -894,7 +898,8 @@
           bloc('DPE (classe acceptée)', chips('dpeMin', DPE_MIN, rep.recherche.dpe, false)) +
           bloc('Époque', chips('epoque', EPOQUES, rep.recherche.epoque, false)) +
           bloc('État souhaité', chips('etatRecherche', [{ id: '', label: 'Indifférent' }, 'À rénover', 'Bon état', 'Rénové'], rep.recherche.etat, false)) +
-          bloc('Indispensables', chips('annexeRecherche', ['Balcon', 'Terrasse', 'Jardin', 'Ascenseur', 'Cave', 'Parking'], rep.recherche.annexes, true)) +
+          bloc('Les plus (ce qui ferait la différence)', chips('plusRecherche', CRITERES_PLUS, rep.recherche.plus, true)) +
+          bloc('Rédhibitoire (ce que vous ne voulez pas)', chips('redhibRecherche', CRITERES_REDHIB, rep.recherche.redhibitoires, true)) +
           bloc('Dans quel délai ?', chips('delai', ['Dès que possible', '3 mois', '6 mois', '12 mois', 'Sans urgence'], rep.recherche.delai, false));
       }
 
@@ -1208,7 +1213,8 @@
         rep.recherche.chambresMin ? rep.recherche.chambresMin + ' ch. et +' : '',
         rep.recherche.surfaceMin ? rep.recherche.surfaceMin + ' m² et +' : '',
         rep.recherche.dpe ? 'DPE ' + rep.recherche.dpe + ' ou mieux' : '',
-        rep.recherche.annexes.length ? rep.recherche.annexes.join(', ') : '',
+        rep.recherche.plus.length ? '+ ' + rep.recherche.plus.join(', ') : '',
+        rep.recherche.redhibitoires.length ? 'sans : ' + rep.recherche.redhibitoires.join(', ') : '',
         rep.recherche.delai ? 'délai : ' + rep.recherche.delai : ''
       ].filter(Boolean).join(' · ');
     }
@@ -1592,7 +1598,8 @@
       else if (name === 'dpeMin') r.recherche.dpe = value;
       else if (name === 'epoque') r.recherche.epoque = value;
       else if (name === 'etatRecherche') r.recherche.etat = value;
-      else if (name === 'annexeRecherche') toggle(r.recherche.annexes, value);
+      else if (name === 'plusRecherche') toggle(r.recherche.plus, value);
+      else if (name === 'redhibRecherche') toggle(r.recherche.redhibitoires, value);
       else if (name === 'nature') r.vous.nature = value;
       else if (name === 'civilite') r.vous.civilite = value;
     }

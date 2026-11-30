@@ -363,6 +363,13 @@ function resumeDemande(dossier) {
   return parts.join(' — ');
 }
 
+// Critères d'une recherche en trois niveaux : les critères classiques sont
+// « prioritaires » (obligatoires), « les plus » valorisent un bien, un critère
+// « rédhibitoire » l'écarte d'office. Mêmes listes dans le CRM, l'espace membre
+// et le formulaire d'adhésion.
+const CRITERES_PLUS = ['Balcon', 'Terrasse', 'Jardin', 'Ascenseur', 'Parking', 'Cave', 'Dernier étage', 'Calme', 'Lumineux', 'Vue', 'Parquet', 'Cheminée', 'Gardien', 'Rénové'];
+const CRITERES_REDHIB = ['Rez-de-chaussée', 'Sans ascenseur (3e et plus)', 'Travaux importants', 'Vis-à-vis', 'DPE F ou G', 'Rue bruyante', 'Sans extérieur'];
+function listeCriteres(x, autorises) { return Array.isArray(x) ? x.map(String).filter((k, i, a) => autorises.indexOf(k) > -1 && a.indexOf(k) === i) : []; }
 const TYPES_BIEN_CRM = ['Appartement', 'Maison', 'Duplex', 'Triplex', 'Loft', 'Hôtel particulier', 'Villa', 'Maison de ville', 'Maison de village', 'Propriété', 'Château', 'Immeuble', 'Péniche', 'Terrain', 'Terrain constructible', 'Parking', 'Box', 'Bureau', 'Local commercial', 'Commerce'];
 // Complète une fiche existante avec une fiche fraîche, sans écraser ce que
 // l'agence a déjà saisi : seuls les champs vides (0, '', [], null) sont remplis.
@@ -404,7 +411,7 @@ function decoupe(dossier) {
   const lead = { id: uid('l'), natureLead: nature, raisonSociale: nature !== 'personne' ? String(v.raisonSociale || '').trim() : '', siren: nature !== 'personne' ? String(v.siren || '').replace(/\D/g, '').slice(0, 9) : '', representant: nature !== 'personne' ? String(v.representant || '').trim() : '', civilite: ['homme', 'femme'].indexOf(v.civilite) > -1 ? v.civilite : '', prenom: v.prenom || '', nom: v.nom || '', email: email, tel: v.tel || '', adresse: String(v.adresse || '').trim(), ville: v.ville || '', projet: projet, role: 'membre', budgetMin: n(r.prixMin), budgetMax: n(r.prixMax), quartiers: quartiers, piecesMin: n(r.piecesMin), surfaceMin: n(r.surfaceMin), surfaceMax: n(r.surfaceMax), delai: r.delai || '', typeBien: types[0] || '', apport: n(budget.apport), financement: budget.financement || '', courtier: !!budget.courtier, bienAVendre: !!budget.bienAVendre, statut: 'en_attente', source: 'Candidature', cree: nowISO() };
 
   // La recherche reprend les critères de la fiche « recherche » du CRM.
-  const recherche = projet !== 'vendeur' ? { id: uid('r'), clientId: lead.id, leadId: lead.id, titre: titreRecherche(Object.assign({}, r, { types: types, quartiers: quartiers })), types: types, type: types[0] || '', quartiers: quartiers, prixMin: n(r.prixMin), prixMax: n(r.prixMax), piecesMin: n(r.piecesMin), chambresMin: n(r.chambresMin), sdbMin: n(r.sdbMin), surfaceMin: n(r.surfaceMin), surfaceMax: n(r.surfaceMax), etageMin: n(r.etageMin), etageMax: n(r.etageMax), dernierEtageOk: !!r.dernierEtageOk, dpe: classe(r.dpe), epoque: ['avant-1950', '1950-2000', 'apres-2000'].indexOf(r.epoque) > -1 ? r.epoque : '', etat: r.etat || '', annexes: liste(r.annexes), delai: r.delai || '', apport: n(budget.apport), financement: budget.financement || '', courtier: !!budget.courtier, bienAVendre: !!budget.bienAVendre, prixVenteEstime: n(budget.prixVenteEstime), statut: 'active', alertes: true, cree: nowISO() } : null;
+  const recherche = projet !== 'vendeur' ? { id: uid('r'), clientId: lead.id, leadId: lead.id, titre: titreRecherche(Object.assign({}, r, { types: types, quartiers: quartiers })), types: types, type: types[0] || '', quartiers: quartiers, prixMin: n(r.prixMin), prixMax: n(r.prixMax), piecesMin: n(r.piecesMin), chambresMin: n(r.chambresMin), sdbMin: n(r.sdbMin), surfaceMin: n(r.surfaceMin), surfaceMax: n(r.surfaceMax), etageMin: n(r.etageMin), etageMax: n(r.etageMax), dernierEtageOk: !!r.dernierEtageOk, dpe: classe(r.dpe), epoque: ['avant-1950', '1950-2000', 'apres-2000'].indexOf(r.epoque) > -1 ? r.epoque : '', etat: r.etat || '', annexes: liste(r.annexes), plus: listeCriteres(r.plus || r.annexes, CRITERES_PLUS), redhibitoires: listeCriteres(r.redhibitoires, CRITERES_REDHIB), delai: r.delai || '', apport: n(budget.apport), financement: budget.financement || '', courtier: !!budget.courtier, bienAVendre: !!budget.bienAVendre, prixVenteEstime: n(budget.prixVenteEstime), statut: 'active', alertes: true, cree: nowISO() } : null;
 
   // Le bien reprend les champs de la fiche « bien » du CRM (+ ce que seul le candidat sait : motif, coup de cœur…).
   const annexesBien = liste(b.annexes);
@@ -3244,7 +3251,7 @@ app.post('/api/mon-bien/modification', requireAuth, (req, res) => {
 // ---- Ma recherche (modification directe par le membre) ----
 app.get('/api/mon-recherche', requireAuth, (req, res) => {
   const r = rechercheDuMembre(req.db, req.lead);
-  res.json({ ok: true, recherche: r });
+  res.json({ ok: true, recherche: r, criteresPlus: CRITERES_PLUS, criteresRedhib: CRITERES_REDHIB });
 });
 
 app.patch('/api/mon-recherche', requireAuth, (req, res) => {
@@ -3256,6 +3263,8 @@ app.patch('/api/mon-recherche', requireAuth, (req, res) => {
   if (typeof body.surfaceMax !== 'undefined') r.surfaceMax = Math.max(0, Number(body.surfaceMax) || 0);
   if (Array.isArray(body.quartiers)) r.quartiers = body.quartiers.map(String).slice(0, 30);
   if (Array.isArray(body.types)) r.types = body.types.map(String).slice(0, 10);
+  if (Array.isArray(body.plus)) r.plus = listeCriteres(body.plus, CRITERES_PLUS);
+  if (Array.isArray(body.redhibitoires)) r.redhibitoires = listeCriteres(body.redhibitoires, CRITERES_REDHIB);
   if (typeof body.type === 'string') r.type = body.type.slice(0, 40);
   if (typeof body.delai === 'string') r.delai = body.delai.slice(0, 60);
   if (typeof body.etageMin !== 'undefined') r.etageMin = Math.max(0, Number(body.etageMin) || 0);
@@ -3639,6 +3648,7 @@ app.post('/api/recherches', requireAdmin, (req, res) => {
     etageMin: Math.max(0, Number(body.etageMin) || 0), etageMax: Math.max(0, Number(body.etageMax) || 0),
     dernierEtageOk: !!body.dernierEtageOk,
     dpe: String(body.dpe || ''), epoque: String(body.epoque || ''), etat: String(body.etat || ''), annexes: Array.isArray(body.annexes) ? body.annexes.map(String) : [],
+    plus: listeCriteres(body.plus, CRITERES_PLUS), redhibitoires: listeCriteres(body.redhibitoires, CRITERES_REDHIB),
     delai: String(body.delai || ''), financement: String(body.financement || ''),
     apport: Math.max(0, Number(body.apport) || 0), courtier: !!body.courtier, bienAVendre: !!body.bienAVendre,
     quartiers: Array.isArray(body.quartiers) ? body.quartiers.map(String) : [],
@@ -3664,6 +3674,8 @@ app.patch('/api/recherches/:id', requireAdmin, (req, res) => {
   const avantRec = copieJournal(rec);
   ['titre', 'type', 'delai', 'financement', 'dpe', 'epoque', 'etat'].forEach((k) => { if (typeof body[k] === 'string') rec[k] = body[k]; });
   if (Array.isArray(body.annexes)) rec.annexes = body.annexes.map(String);
+  if (Array.isArray(body.plus)) rec.plus = listeCriteres(body.plus, CRITERES_PLUS);
+  if (Array.isArray(body.redhibitoires)) rec.redhibitoires = listeCriteres(body.redhibitoires, CRITERES_REDHIB);
   ['prixMin', 'prixMax', 'piecesMin', 'chambresMin', 'sdbMin', 'surfaceMin', 'surfaceMax', 'etageMin', 'etageMax', 'apport'].forEach((k) => { if (body[k] !== undefined) rec[k] = Math.max(0, Number(body[k]) || 0); });
   if (Array.isArray(body.quartiers)) rec.quartiers = body.quartiers.map(String);
   if (Array.isArray(body.types)) rec.types = body.types.map(String);
@@ -6071,7 +6083,7 @@ function radarCriteres(db, l) {
     quartiers: (src.quartiers && src.quartiers.length ? src.quartiers : (l.quartiers || [])).map(String),
     budgetMax: Number((r && r.prixMax) || l.budgetMax || 0), surfaceMin: Number(src.surfaceMin || 0), surfaceMax: Number(src.surfaceMax || 0),
     maison: /maison/.test(types), appart: /appart/.test(types),
-    etageMin: r ? Number(r.etageMin || 0) : 0, etageMax: r ? Number(r.etageMax || 0) : 0, dpe: r ? String(r.dpe || '') : '',
+    etageMin: r ? Number(r.etageMin || 0) : 0, etageMax: r ? Number(r.etageMax || 0) : 0, dpe: r ? String(r.dpe || '') : '', redhib: r ? listeCriteres(r.redhibitoires, CRITERES_REDHIB) : [],
     maj: (r && (r.majLe || r.cree)) || l.majCriteres || l.cree || null, source: r ? 'recherche' : 'fiche'
   };
 }
@@ -6084,6 +6096,8 @@ function radarCorrespondance(f, c) {
   if (c.surfaceMin) { if (f.surface < c.surfaceMin * 0.9) return null; crit.push({ c: 'Surface', ok: true, d: f.surface + ' m² ≥ ' + c.surfaceMin + ' m²' }); }
   if (c.surfaceMax && f.surface > c.surfaceMax * 1.15) return null;
   if (c.budgetMax && f.prixBas) { if (f.prixBas > c.budgetMax * 1.1) return null; crit.push({ c: 'Budget', ok: true, d: 'jusqu’à ' + (c.budgetMax >= 1e6 ? String(Math.round(c.budgetMax / 1e4) / 100).replace('.', ',') + ' M€' : Math.round(c.budgetMax / 1000) + ' k€') }); }
+  if (c.redhib && c.redhib.indexOf('Rez-de-chaussée') > -1 && f.etage === 0) return null;
+  if (c.redhib && c.redhib.indexOf('DPE F ou G') > -1 && (f.dpe === 'F' || f.dpe === 'G')) return null;
   if (c.etageMin && f.etage != null) { if (f.etage < c.etageMin) return null; crit.push({ c: 'Étage', ok: true, d: (f.etage === 0 ? 'RDC' : f.etage + 'e') + ' ≥ ' + c.etageMin + 'e' }); }
   if (c.dpe && f.dpe && DPE_ORDER_SERVEUR.indexOf(f.dpe) > DPE_ORDER_SERVEUR.indexOf(c.dpe)) crit.push({ c: 'DPE', ok: false, d: f.dpe + ' (souhaité ' + c.dpe + ' ou mieux) — travaux à prévoir' });
   const aReconfirmer = !c.maj || Date.now() - radarAnnee(c.maj) > 180 * 864e5;
