@@ -2119,7 +2119,8 @@ app.get('/api/mon-rapport', requireAuth, (req, res) => {
 });
 
 // ---- Alertes de pilotage (tableau de bord) ----
-// Mandats qui arrivent à échéance sous 10 jours (ou échus depuis moins de 7),
+// Mandats de recherche (Seecret ne signe jamais de mandat de vente) qui arrivent
+// à échéance sous 10 jours (ou échus depuis moins de 7),
 // acquéreurs membres sans aucune action depuis 30 jours, compromis dont la
 // condition de prêt n'est pas levée.
 function alertesPilotage(db) {
@@ -2128,8 +2129,6 @@ function alertesPilotage(db) {
   const nomLead = (id) => { const l = db.leads.find((x) => x.id === id); return l ? nomComplet(l) : 'Membre'; };
   const mandats = (db.mandats || []).filter((m) => m.statut === 'signe' && proche(m.expireLe))
     .map((m) => ({ type: 'recherche', leadId: m.leadId, nom: nomLead(m.leadId), numero: m.numero || '', fin: m.expireLe }))
-    .concat(db.biens.filter((b) => !b.archive && b.statut !== 'vendu' && b.mandatVente && proche(b.mandatVente.fin))
-      .map((b) => ({ type: 'vente', bienId: b.id, nom: b.titre || b.adresse || 'Bien', numero: b.mandatVente.numero || '', fin: b.mandatVente.fin })))
     .sort((a, b) => String(a.fin).localeCompare(String(b.fin)));
   const derniere = {};
   const noter = (id, at) => { if (id && at && (!derniere[id] || at > derniere[id])) derniere[id] = at; };
@@ -3585,12 +3584,8 @@ app.patch('/api/biens/:id', requireAdmin, (req, res) => {
   }
   ['surface', 'pieces', 'chambres', 'sdb', 'charges', 'surfaceExterieur'].forEach((k) => { if (body[k] !== undefined) bien[k] = Math.max(0, Number(body[k]) || 0); });
   if (typeof body.ascenseur === 'boolean') bien.ascenseur = body.ascenseur;
-  // Mandat de vente Seecret (pour l'alerte d'échéance) et suivi du compromis.
+  // Suivi du compromis de l'acquéreur (alerte « sans accord de prêt »).
   const dateOk = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '';
-  if (body.mandatVente && typeof body.mandatVente === 'object') {
-    const mv = body.mandatVente;
-    bien.mandatVente = { type: ['simple', 'exclusif', 'semi-exclusif'].indexOf(mv.type) > -1 ? mv.type : '', numero: String(mv.numero || '').slice(0, 40), debut: dateOk(mv.debut), fin: dateOk(mv.fin) };
-  }
   if (body.compromis && typeof body.compromis === 'object') {
     const c = body.compromis;
     bien.compromis = { date: dateOk(c.date), conditionPret: c.conditionPret !== false, pretLimite: dateOk(c.pretLimite), pretObtenu: !!c.pretObtenu };
