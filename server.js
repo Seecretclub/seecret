@@ -230,6 +230,7 @@ function readDb() {
   db.rappels = Array.isArray(db.rappels) ? db.rappels : [];
   db.propositions = Array.isArray(db.propositions) ? db.propositions : [];
   db.selections = Array.isArray(db.selections) ? db.selections : [];
+  db.piecesEnAttente = Array.isArray(db.piecesEnAttente) ? db.piecesEnAttente : [];
   db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
   // Migration : relie chaque bien/recherche à son lead (leadId) via l'email si manquant.
   db.biens.forEach((b) => {
@@ -545,6 +546,7 @@ app.post('/api/candidature', async (req, res) => {
   }
 
   logActivite(db, { leadId: lead.id, bienId: result.bien ? result.bien.id : null, type: 'dossier_transmis', auteur: 'Plateforme' });
+  if (rattacherPieces(db, lead, dossier.verifs && dossier.verifs.jetons)) logActivite(db, { leadId: lead.id, type: 'document_envoye', auteur: nomComplet(lead) + ' (candidature)' });
 
   if (result.bien) {
     try { await normaliserAdresse(result.bien); } catch (e) { /* BAN indisponible */ }
@@ -1523,6 +1525,7 @@ app.use('/uploads', (req, res, next) => {
   const fichier = '/uploads/' + path.basename(decodeURIComponent(req.path || ''));
   const db = readDb();
   const titulaire = db.leads.find((l) => (l.documents || []).some((d) => d.fichier === fichier));
+  if (!titulaire && (db.piecesEnAttente || []).some((p) => p.fichier === fichier)) return res.status(404).send('Introuvable');
   if (!titulaire) return next();
   const token = getCookie(req, SESSION_COOKIE);
   const session = token ? db.sessions.find((x) => x.id === sha256(token)) : null;
@@ -8827,7 +8830,7 @@ app.post('/api/demandes/:id/decision', requireAdmin, async (req, res) => {
     }
     lien = originOf(req) + '/espace.html?token=' + token;
     titreNotif = 'Félicitations, votre accès à Seecret est validé';
-    messageNotif = 'Bonne nouvelle ! Votre demande a été validée par l’agence. Connectez-vous pour découvrir le marché.';
+    messageNotif = 'Bonne nouvelle ! Votre demande a été validée par l’agence. Bienvenue au club Seecret.';
     // Email « premium » avec le lien magique (différent du template générique
     // des autres notifications) : envoyé ici, pas re-envoyé par notifierClient.
     if (mailer) {
@@ -8920,6 +8923,45 @@ app.post('/api/membres/renvoyer', requireAdmin, async (req, res) => {
   }
   res.json({ ok: true, emailEnvoye: emailEnvoye, emailErreur: emailErreur });
 });
+
+// Pièces justificatives envoyées pendant la candidature (avant tout compte) :
+// gardées « en attente » avec un jeton, invisibles pour tout le monde, puis
+// rattachées à la fiche du candidat quand il envoie sa candidature. Les pièces
+// jamais rattachées sont effacées au bout de 7 jours.
+function nettoyerPiecesEnAttente(db) {
+  const limite = new Date(Date.now() - 7 * 864e5).toISOString();
+  db.piecesEnAttente = (db.piecesEnAttente || []).filter((p) => {
+    if (p.cree >= limite) return true;
+    try { fs.unlinkSync(path.join(UPLOADS_DIR, path.basename(p.fichier))); } catch (e) { /* déjà absent */ }
+    return false;
+  });
+}
+app.post('/api/candidature/documents', upload.single('fichier'), (req, res) => {
+  const type = String((req.body && req.body.type) || '');
+  if (!TYPES_DOC[type]) return res.status(400).json({ error: 'Type de pièce inconnu' });
+  if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu' });
+  const db = readDb();
+  nettoyerPiecesEnAttente(db);
+  const piece = { id: uid('pce'), jeton: crypto.randomBytes(18).toString('hex'), type: type, nom: String(req.file.originalname || '').slice(0, 160),
+    fichier: '/uploads/' + req.file.filename, mime: req.file.mimetype, taille: req.file.size, cree: nowISO() };
+  db.piecesEnAttente.push(piece);
+  writeDb(db);
+  res.json({ ok: true, jeton: piece.jeton, nom: piece.nom });
+});
+function rattacherPieces(db, lead, jetons) {
+  if (!jetons || typeof jetons !== 'object') return 0;
+  const voulus = Object.keys(TYPES_DOC).map((t) => [t, String(jetons[t] || '')]).filter((x) => x[1]);
+  let n = 0;
+  voulus.forEach(([type, jeton]) => {
+    const i = (db.piecesEnAttente || []).findIndex((p) => p.jeton === jeton && p.type === type);
+    if (i === -1) return;
+    const p = db.piecesEnAttente.splice(i, 1)[0];
+    lead.documents = lead.documents || [];
+    lead.documents.push({ id: uid('doc'), type: p.type, nom: p.nom, fichier: p.fichier, mime: p.mime, taille: p.taille, statut: 'a_verifier', cree: nowISO(), source: 'candidature' });
+    n++;
+  });
+  return n;
+}
 
 // Photos envoyées pendant la candidature (avant création du compte).
 app.post('/api/candidature/photos', upload.array('photos', 8), compresserPhotos, (req, res) => {

@@ -4576,7 +4576,11 @@
                   ? '<div class="se-note" style="background:var(--color-alert-soft);color:var(--color-alert)">Résolvez l’alerte d’exclusivité de son bien avant de valider son compte.</div>'
                   : '<button class="se-btn soft block" data-act="accepter-adhesion" data-id="' + d.id + '">Accepter l’adhésion</button>') : '') +
                 (n ? '<button class="se-btn ghost block" style="margin-top:8px" data-act="suspendre-adhesion" data-id="' + d.id + '">Suspendre l’adhésion</button>' : '') +
-                (n ? '<button class="se-btn danger ghost block" style="margin-top:8px" data-act="refuser-adhesion" data-id="' + d.id + '">Refuser</button>' : '') +
+                (n ? (state.__refusArme === d.id
+                  ? '<div class="se-note" style="margin-top:8px;background:var(--color-alert-soft);color:var(--color-alert)">Refuser envoie l’email de refus à ' + esc(d.nom || 'ce candidat') + ' et range sa fiche dans les Archivés.</div>' +
+                    '<button class="se-btn danger block" style="margin-top:8px" data-act="refuser-adhesion" data-id="' + d.id + '">Confirmer le refus</button>' +
+                    '<button class="se-btn ghost block" style="margin-top:8px" data-act="refus-annuler">Annuler</button>'
+                  : '<button class="se-btn danger ghost block" style="margin-top:8px" data-act="refus-armer" data-id="' + d.id + '">Refuser</button>') : '') +
                 (refusee ? '<button class="se-btn ghost block" data-act="demande-relancer" data-id="' + d.id + '">Relancer la demande</button>' : ''))) +
             (d.type === 'candidature' && !n && !refusee ? '<button class="se-btn ghost block" style="margin-top:8px" data-act="renvoyer-email" data-id="' + (d.serverDemandeId || '') + '">Renvoyer l’email d’accès</button>' : '') +
             (d.__whatsapp ? '<a class="se-btn soft block" style="margin-top:8px" href="' + d.__whatsapp + '" target="_blank" rel="noopener">Envoyer WhatsApp</a>' : '') +
@@ -7719,7 +7723,9 @@
     'demande-ouvrir': (el, id) => { const d = state.demandes.find((x) => x.id === id || x.serverDemandeId === id); if (d) { location.hash = '#/demande/' + d.id; } },
     'accepter-adhesion': async (el, id) => { await decisionDemande(id, 'valider'); },
     'suspendre-adhesion': (el, id) => { modal = suspendreModal(id); render(); },
-    'refuser-adhesion': async (el, id) => { await decisionDemande(id, 'refuser'); },
+    'refus-armer': (el, id) => { state.__refusArme = id; render(); },
+    'refus-annuler': () => { state.__refusArme = ''; render(); },
+    'refuser-adhesion': async (el, id) => { state.__refusArme = ''; el.disabled = true; await decisionDemande(id, 'refuser'); },
     'visite-refuser-agent': async (el, id) => { await decisionDemande(id, 'refuser'); },
     // Actions dédiées aux demandes de modification : ouvrir directement le
     // formulaire du bien concerné (modale, sans quitter la page), ou valider/
