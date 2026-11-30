@@ -775,6 +775,37 @@
     return true;
   }
 
+  // Critères en trois niveaux : les critères classiques sont prioritaires,
+  // « les plus » valorisent un bien, un « rédhibitoire » l'écarte. Un bien dont
+  // on ne sait rien sur un point n'est jamais écarté sur ce point.
+  const CRITERES_PLUS = ['Balcon', 'Terrasse', 'Jardin', 'Ascenseur', 'Parking', 'Cave', 'Dernier étage', 'Calme', 'Lumineux', 'Vue', 'Parquet', 'Cheminée', 'Gardien', 'Rénové'];
+  const CRITERES_REDHIB = ['Rez-de-chaussée', 'Sans ascenseur (3e et plus)', 'Travaux importants', 'Vis-à-vis', 'DPE F ou G', 'Rue bruyante', 'Sans extérieur'];
+  const normCrit = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function texteBien(b) { return normCrit([].concat(b.atouts || [], b.annexes || [], [b.exterieur || '', b.etat || '', b.titre || '', b.description || '']).join(' | ')); }
+  function bienAAtout(b, k) {
+    const t = texteBien(b); const n = normCrit(k);
+    if (k === 'Ascenseur') return b.ascenseur === true || /ascenseur/.test(t);
+    if (k === 'Rénové') return b.etat === 'Rénové' || /renove/.test(t);
+    if (k === 'Parking') return /parking|box|garage/.test(t);
+    if (k === 'Dernier étage') return b.dernierEtage === true || /dernier etage/.test(t);
+    if (k === 'Lumineux') return /lumin|clair|ensoleill/.test(t);
+    if (k === 'Vue') return /\bvue\b|degage/.test(t);
+    return t.indexOf(n) > -1;
+  }
+  // true = rédhibitoire avéré ; false = non ; null = on ne sait pas (jamais écarté).
+  function bienRedhibitoire(b, k) {
+    const t = texteBien(b); const e = etageComparable(b);
+    if (k === 'Rez-de-chaussée') return e == null ? null : e === 0;
+    if (k === 'Sans ascenseur (3e et plus)') return (e == null || b.ascenseur == null && !/ascenseur/.test(t)) ? null : (e >= 3 && b.ascenseur === false && !/ascenseur/.test(t));
+    if (k === 'Travaux importants') return b.etat === 'À rénover' || /a renover|travaux importants|a rafraichir entierement/.test(t) ? true : (b.etat ? false : null);
+    if (k === 'Vis-à-vis') return /vis-a-vis|vis a vis/.test(t) && !/sans vis-a-vis|sans vis a vis|aucun vis/.test(t) ? true : null;
+    if (k === 'DPE F ou G') return b.dpe ? (b.dpe === 'F' || b.dpe === 'G') : null;
+    if (k === 'Rue bruyante') return /bruyant/.test(t) ? true : null;
+    if (k === 'Sans extérieur') { if (/balcon|terrasse|jardin|loggia/.test(t)) return false; return (b.exterieur === '' || b.exterieur === 'Aucun') ? true : null; }
+    return null;
+  }
+  function plusDe(c) { return (c.plus && c.plus.length) ? c.plus : []; }
+
   function scoreBien(b, c) {
     let s = 0;
     // Secteur 25%
@@ -804,6 +835,9 @@
       if (ok === true) s += 3;
       // ok === null ou false : ni bonus ni pénalité (donnée inconnue ou hors cible, cf. correspond())
     } else s += 3;
+    // « Les plus » : jusqu'à 10 points, le reste du score pesant alors 90 %.
+    const plus = plusDe(c);
+    if (plus.length) s = s * 0.9 + 10 * plus.filter((k) => bienAAtout(b, k)).length / plus.length;
     return Math.round(s);
   }
 
@@ -823,9 +857,26 @@
       if (c.etageMax && etage > c.etageMax) return false;
     }
     if (c.epoque && epoqueCorrespond(anneeComparable(b), c.epoque) === false) return false;
+    if ((c.redhibitoires || []).some((k) => bienRedhibitoire(b, k) === true)) return false;
     return true;
   }
 
+  // Compteur en direct dans le formulaire de recherche : combien de biens du
+  // portefeuille correspondent aux critères tels qu'ils sont en train d'être saisis.
+  function criteresDuFormulaire(form) {
+    const d = new FormData(form); const n = (k) => Number(String(d.get(k) || '').replace(/[^\d]/g, '')) || 0;
+    const sel = (g) => Array.from(form.querySelectorAll('.se-chip[data-group="' + g + '"][aria-pressed="true"]')).map((x) => x.getAttribute('data-id'));
+    return { types: sel('types'), prixMin: n('prixMin'), prixMax: n('prixMax'), piecesMin: n('piecesMin'), chambresMin: n('chambresMin'), sdbMin: n('sdbMin'), surfaceMin: n('surfaceMin'), surfaceMax: n('surfaceMax'), etageMin: n('etageMin'), etageMax: n('etageMax'), dpe: String(d.get('dpe') || ''), epoque: String(d.get('epoque') || ''), quartiers: sel('quartiers'), plus: sel('plus'), redhibitoires: sel('redhib') };
+  }
+  function majCompteurRecherche(form) {
+    const zone = form && form.querySelector('[data-compteur-recherche]'); if (!zone) return;
+    const c = criteresDuFormulaire(form);
+    const biens = ((state.biensServeur || []).concat(state.biens)).filter((b) => !b.archive && b.statut !== 'vendu' && b.statut !== 'brouillon');
+    const ok = biens.filter((b) => correspond(b, c));
+    const forts = ok.filter((b) => scoreBien(b, c) >= 70).length;
+    const ecartes = (c.redhibitoires.length) ? biens.filter((b) => (c.redhibitoires || []).some((k) => bienRedhibitoire(b, k) === true)).length : 0;
+    zone.innerHTML = '<b>' + ok.length + '</b> bien' + (ok.length > 1 ? 's' : '') + ' du portefeuille ' + (ok.length > 1 ? 'correspondent' : 'correspond') + (ok.length ? ' · ' + forts + ' très proche' + (forts > 1 ? 's' : '') + ' (≥ 70 %)' : '') + (ecartes ? ' · ' + ecartes + ' écarté' + (ecartes > 1 ? 's' : '') + ' par un rédhibitoire' : '');
+  }
   function biensCompatibles(critere, seuil) {
     return ((state.biensServeur || []).concat(state.biens))
       .filter((b) => b.statut !== 'vendu' && b.statut !== 'brouillon')
@@ -1649,6 +1700,8 @@
     const filMsg = document.querySelector('[data-fil-messages]');
     if (filMsg) filMsg.scrollTop = filMsg.scrollHeight;
 
+    const compteurR = document.querySelector('form[data-form="recherche"] [data-compteur-recherche]');
+    if (compteurR) majCompteurRecherche(compteurR.closest('form'));
     if (r.name !== lastRoute) { window.scrollTo({ top: 0 }); lastRoute = r.name; }
   }
 
@@ -1873,7 +1926,7 @@
       titre: r.titre || 'Recherche', type: r.type || '', types: r.types || [],
       prixMin: r.prixMin || 0, prixMax: r.prixMax || 0, piecesMin: r.piecesMin || 0, chambresMin: r.chambresMin || 0, sdbMin: r.sdbMin || 0, surfaceMin: r.surfaceMin || 0, surfaceMax: r.surfaceMax || 0, dernierEtageOk: !!r.dernierEtageOk, delai: r.delai || '',
       apport: r.apport || 0, financement: r.financement || '', courtier: !!r.courtier, bienAVendre: !!r.bienAVendre,
-      etageMin: r.etageMin || 0, etageMax: r.etageMax || 0, etat: r.etat || '', dpe: r.dpe || '', epoque: r.epoque || '', annexes: r.annexes || [], prixVenteEstime: r.prixVenteEstime || 0,
+      etageMin: r.etageMin || 0, etageMax: r.etageMax || 0, etat: r.etat || '', dpe: r.dpe || '', epoque: r.epoque || '', annexes: r.annexes || [], plus: r.plus || r.annexes || [], redhibitoires: r.redhibitoires || [], prixVenteEstime: r.prixVenteEstime || 0,
       quartiers: r.quartiers || [], statut: r.statut || 'active', alertes: true,
       cree: r.cree || nowISO(), serveur: true
     };
@@ -6215,6 +6268,8 @@
           kv('Époque', rec.epoque ? (EPOQUES.find((e) => e.id === rec.epoque) || {}).label || rec.epoque : 'Indifférent') +
           kv('Délai', esc(rec.delai || '—')) +
           kv('Secteurs', secteurs || '—') +
+          kv('Les plus', plusDe(rec).length ? esc(plusDe(rec).join(', ')) : '—') +
+          kv('Rédhibitoire', (rec.redhibitoires || []).length ? '<span style="color:#8a2f22">' + esc(rec.redhibitoires.join(', ')) + '</span>' : '—') +
           kv('Alertes', rec.alertes ? 'Activées' : 'Désactivées') +
         '</div>' + (c ? '<a class="se-btn ghost block" style="margin-top:14px" href="#/client/' + c.id + '">Acquéreur : ' + esc(nomClient(c)) + '</a>' : '') + '</div>' +
       '</div>';
@@ -7150,6 +7205,12 @@
         '<div class="se-field full"><label>Secteurs</label><div class="se-chips">' +
           QUARTIERS.map((q) => '<button type="button" class="se-chip" data-act="q-toggle" data-group="quartiers" data-id="' + q.id + '" aria-pressed="' + ((v.quartiers || []).indexOf(q.id) > -1) + '">' + q.label + '</button>').join('') +
         '</div><p class="se-hint">Aucun secteur coché = tous secteurs acceptés.</p></div>' +
+        '<div class="se-field full"><label>Les plus <span class="se-hint">(valorisent un bien, sans l’exclure)</span></label><div class="se-chips">' +
+          CRITERES_PLUS.map((k) => '<button type="button" class="se-chip" data-act="q-toggle" data-group="plus" data-id="' + esc(k) + '" aria-pressed="' + (plusDe(v).indexOf(k) > -1) + '">' + esc(k) + '</button>').join('') + '</div></div>' +
+        '<div class="se-field full"><label>Rédhibitoire <span class="se-hint">(écarte le bien d’office)</span></label><div class="se-chips">' +
+          CRITERES_REDHIB.map((k) => '<button type="button" class="se-chip se-chip-non" data-act="q-toggle" data-group="redhib" data-id="' + esc(k) + '" aria-pressed="' + ((v.redhibitoires || []).indexOf(k) > -1) + '">' + esc(k) + '</button>').join('') + '</div>' +
+          '<p class="se-hint">Les autres critères (type, budget, surface, secteurs…) sont prioritaires : un bien qui ne les remplit pas n’est pas proposé.</p></div>' +
+        '<div class="se-field full"><div class="se-compteur" data-compteur-recherche>…</div></div>' +
       '</div><div class="se-modal-foot">' + (r ? boutonArchiver('recherche', r.id) : '') + '<button class="se-btn ghost" type="button" data-act="modal-close">Annuler</button><button class="se-btn" type="submit">' + (r ? 'Enregistrer' : 'Créer la recherche') + '</button></div></form>';
   }
 
@@ -7413,6 +7474,7 @@
     'q-toggle': (el) => {
       const pressed = el.getAttribute('aria-pressed') === 'true';
       el.setAttribute('aria-pressed', String(!pressed));
+      const f = el.closest('form[data-form="recherche"]'); if (f) majCompteurRecherche(f);
     },
     'demande-traiter': (el, id) => {
       const d = state.demandes.find((x) => x.id === id);
@@ -9197,6 +9259,8 @@
         dernierEtageOk: data.get('dernierEtageOk') === 'on',
         dpe: String(data.get('dpe') || ''), epoque: String(data.get('epoque') || ''),
         quartiers: $$('.se-chip[data-group="quartiers"][aria-pressed="true"]', form).map((c) => c.getAttribute('data-id')),
+        plus: $$('.se-chip[data-group="plus"][aria-pressed="true"]', form).map((c) => c.getAttribute('data-id')),
+        redhibitoires: $$('.se-chip[data-group="redhib"][aria-pressed="true"]', form).map((c) => c.getAttribute('data-id')),
         statut: existing ? existing.statut : 'active', alertes: existing ? existing.alertes : true,
         cree: existing ? existing.cree : nowISO()
       };
@@ -9421,6 +9485,7 @@
     if (e.key === 'Enter' && e.target.hasAttribute && e.target.hasAttribute('data-rdf') && e.target.tagName === 'INPUT') { e.preventDefault(); radar[e.target.getAttribute('data-rdf')] = e.target.value; rdRelancer(); }
   });
   document.addEventListener('input', (e) => {
+    { const fr = e.target && e.target.closest && e.target.closest('form[data-form="recherche"]'); if (fr) majCompteurRecherche(fr); }
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-rapport-note')) { const R = RAPPORT_CACHE[e.target.getAttribute('data-rapport-note')]; if (R) R.note = e.target.value; return; }
     if (e.target.hasAttribute && e.target.hasAttribute('data-rdf') && e.target.type !== 'checkbox') { radar[e.target.getAttribute('data-rdf')] = e.target.value; rdMajBouton(); return; }
     if (e.target.hasAttribute && e.target.hasAttribute('data-visite-piece')) {

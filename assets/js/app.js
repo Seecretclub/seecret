@@ -1744,9 +1744,13 @@ function edStat(label, value) {
         '<div class="se-chips" style="margin-top:10px">' +
           DPE.map((d) => chip('dpe', d, d, rec.dpe === d)).join('') +
         '</div>' +
-        '<h3 style="margin-top:20px">Extérieurs & annexes</h3>' +
+        '<h3 style="margin-top:20px">Les plus</h3><p class="se-hint" style="margin:4px 0 0">Ce qui ferait la différence, sans être obligatoire.</p>' +
         '<div class="se-chips" style="margin-top:10px">' +
-          ANNX.map((a) => chip('annexe', a, a, (rec.annexes || []).indexOf(a) > -1, 'checkbox')).join('') +
+          (state.criteresPlus || ANNX).map((a) => chip('plus', a, a, ((rec.plus && rec.plus.length ? rec.plus : rec.annexes) || []).indexOf(a) > -1, 'checkbox')).join('') +
+        '</div>' +
+        '<h3 style="margin-top:20px">Rédhibitoire</h3><p class="se-hint" style="margin:4px 0 0">Ce que vous ne voulez pas : ces biens ne vous seront pas proposés.</p>' +
+        '<div class="se-chips" style="margin-top:10px">' +
+          (state.criteresRedhib || []).map((a) => chip('redhib', a, a, (rec.redhibitoires || []).indexOf(a) > -1, 'checkbox')).join('') +
         '</div>' +
         '<h3 style="margin-top:20px">Secteurs</h3>' +
         '<div class="se-chips" style="margin-top:10px">' +
@@ -1759,8 +1763,42 @@ function edStat(label, value) {
         '<div class="se-form-grid" style="margin-top:10px">' +
           '<div class="se-field"><label>Prix de vente estimé (€)</label><input class="se-input" name="prixVenteEstime" type="number" value="' + esc(rec.prixVenteEstime || '') + '"/></div>' +
         '</div>' +
-        '<button class="se-btn block" type="submit" style="margin-top:20px">Mettre à jour ma recherche</button>' +
+        '<div class="se-note" style="margin-top:20px" data-compteur-membre>' + compteurMembreTexte(rec) + '</div>' +
+        '<button class="se-btn block" type="submit" style="margin-top:14px">Mettre à jour ma recherche</button>' +
       '</form>';
+  }
+  // Compteur en direct : combien de biens du club correspondent aux critères
+  // en cours de saisie (sans les révéler ici).
+  function correspondMembre(b, c) {
+    const etage = typeof b.etage === 'number' ? b.etage : (b.etage !== '' && b.etage != null && !isNaN(Number(b.etage)) ? Number(b.etage) : null);
+    if (c.prixMax && b.prix > c.prixMax * 1.05) return false;
+    if (c.surfaceMin && b.surface < c.surfaceMin * 0.9) return false;
+    if (c.surfaceMax && b.surface > c.surfaceMax * 1.1) return false;
+    if (c.piecesMin && (b.pieces || 0) < c.piecesMin) return false;
+    if (c.type && b.type && b.type !== c.type) return false;
+    if (c.quartiers && c.quartiers.length && b.quartier && c.quartiers.indexOf(b.quartier) === -1) return false;
+    if (etage != null && ((c.etageMin && etage < c.etageMin) || (c.etageMax && etage > c.etageMax))) return false;
+    if (c.dpe && b.dpe && 'ABCDEFG'.indexOf(b.dpe) > 'ABCDEFG'.indexOf(c.dpe)) return false;
+    const t = String([].concat(b.atouts || [], b.annexes || [], [b.exterieur || '', b.etat || '', b.description || '']).join(' ')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const r = c.redhibitoires || [];
+    if (r.indexOf('Rez-de-chaussée') > -1 && etage === 0) return false;
+    if (r.indexOf('DPE F ou G') > -1 && (b.dpe === 'F' || b.dpe === 'G')) return false;
+    if (r.indexOf('Travaux importants') > -1 && (b.etat === 'À rénover' || /a renover|travaux importants/.test(t))) return false;
+    if (r.indexOf('Sans ascenseur (3e et plus)') > -1 && etage != null && etage >= 3 && b.ascenseur === false && !/ascenseur/.test(t)) return false;
+    if (r.indexOf('Sans extérieur') > -1 && !/balcon|terrasse|jardin|loggia/.test(t) && (b.exterieur === '' || b.exterieur === 'Aucun')) return false;
+    if (r.indexOf('Vis-à-vis') > -1 && /vis-a-vis|vis a vis/.test(t) && !/sans vis/.test(t)) return false;
+    if (r.indexOf('Rue bruyante') > -1 && /bruyant/.test(t)) return false;
+    return true;
+  }
+  function compteurMembreTexte(c) {
+    const biens = (state.biens || []).filter((b) => !b.mien);
+    const n = biens.filter((b) => correspondMembre(b, c)).length;
+    return n ? '<b>' + n + '</b> bien' + (n > 1 ? 's' : '') + ' du club ' + (n > 1 ? 'correspondent' : 'correspond') + ' à ces critères en ce moment. Votre agent vous les présentera.'
+      : 'Aucun bien du club ne correspond à ces critères en ce moment. Nous vous préviendrons dès qu’un bien entrera.';
+  }
+  function criteresMembreFormulaire(form) {
+    const d = new FormData(form); const checked = (n) => Array.prototype.slice.call(form.querySelectorAll('input[name="' + n + '"]:checked')).map((x) => x.value);
+    return { prixMax: Number(d.get('prixMax')) || 0, piecesMin: Number(d.get('piecesMin')) || 0, surfaceMin: Number(d.get('surfaceMin')) || 0, surfaceMax: Number(d.get('surfaceMax')) || 0, type: String(d.get('type') || ''), quartiers: checked('quartier'), etageMin: Number(d.get('etageMin')) || 0, etageMax: Number(d.get('etageMax')) || 0, dpe: String(d.get('dpe') || ''), redhibitoires: checked('redhib') };
   }
 
   function modifModal() {
@@ -2030,7 +2068,7 @@ function edStat(label, value) {
       state.__tour = null;
       try { const b = await API.get('/api/mon-bien'); state.monBien = b.bien ? Object.assign({ mien: true }, b.bien) : null; } catch (e) { /* pas de bien */ }
       try { const c = await API.get('/api/catalogue'); state.biens = c.biens || []; state.avis = c.avis || {}; state.motifsAvis = c.motifsAvis || state.motifsAvis; } catch (e) { /* catalogue indisponible */ }
-      try { const r = await API.get('/api/mon-recherche'); state.recherche = Object.assign({}, state.recherche, r.recherche); } catch (e) { /* pas de recherche */ }
+      try { const r = await API.get('/api/mon-recherche'); state.recherche = Object.assign({}, state.recherche, r.recherche); state.criteresPlus = r.criteresPlus || state.criteresPlus; state.criteresRedhib = r.criteresRedhib || state.criteresRedhib; } catch (e) { /* pas de recherche */ }
       try { const d = await API.get('/api/documents'); state.docs = d.documents || []; } catch (e) { /* pas de docs */ }
       try { const n = await API.get('/api/mes-notifications'); state.mesNotifications = n.notifications || []; } catch (e) { /* pas de notifications */ }
       try { const md = await API.get('/api/mandat?apercu=0'); state.mandatActif = md.mandat || null; } catch (e) { /* pas de mandat */ }
@@ -3226,7 +3264,9 @@ function edStat(label, value) {
           etageMax: Number(data.get('etageMax')) || 0,
           etat: String(data.get('etat') || ''),
           dpe: String(data.get('dpe') || ''),
-          annexes: checked('annexe'),
+          plus: checked('plus'),
+          annexes: checked('plus').filter((x) => ['Balcon', 'Terrasse', 'Jardin', 'Parking', 'Cave', 'Ascenseur'].indexOf(x) > -1),
+          redhibitoires: checked('redhib'),
           bienAVendre: !!form.querySelector('input[name="bienAVendre"]:checked'),
           prixVenteEstime: Number(data.get('prixVenteEstime')) || 0
         };
@@ -3466,6 +3506,7 @@ function edStat(label, value) {
   window.addEventListener('resize', () => { if (state.__tour != null) afficherTour(); });
 
   document.addEventListener('input', (e) => {
+    { const fm = e.target && e.target.closest && e.target.closest('form[data-form="mon-recherche"]'); const z = fm && fm.querySelector('[data-compteur-membre]'); if (z) z.innerHTML = compteurMembreTexte(criteresMembreFormulaire(fm)); }
     const live = e.target.getAttribute('data-live');
     if (live === 'prix') {
       const form = e.target.closest('form');
@@ -3516,6 +3557,7 @@ function edStat(label, value) {
     render();
   });
   document.addEventListener('change', async (e) => {
+    { const fm = e.target && e.target.closest && e.target.closest('form[data-form="mon-recherche"]'); const z = fm && fm.querySelector('[data-compteur-membre]'); if (z) z.innerHTML = compteurMembreTexte(criteresMembreFormulaire(fm)); }
     const docType = e.target.getAttribute('data-doc');
     if (docType) {
       const file = e.target.files && e.target.files[0];
