@@ -1492,6 +1492,10 @@
           if ((!c.natureLead || c.natureLead === 'personne') && (l.natureLead === 'sci' || l.natureLead === 'societe')) c.natureLead = l.natureLead;
           if (!c.budgetMin && l.budgetMin) c.budgetMin = l.budgetMin;
           if (l.statut === 'accepte' && c.statut === 'prospect') c.statut = 'actif';
+          // Profil : une nouvelle candidature peut ajouter un projet (acheter puis
+          // acheter et vendre). Deux projets différents = acheteur et vendeur.
+          const tServeur = l.projet === 'vendeur' ? 'vendeur' : l.projet === 'mixte' ? 'mixte' : ['acheteur', 'acquereur'].indexOf(l.projet) > -1 ? 'acquereur' : '';
+          if (tServeur && tServeur !== c.type) c.type = 'mixte';
         } else {
           state.clients.push({
             id: 'srv-' + l.id, serverId: l.id, serveurStatut: l.statut,
@@ -4448,7 +4452,7 @@
     const docs = lead ? (state.docsParLead[lead.serverId] || []) : [];
     const n = d.statut === 'nouvelle';
     const refusee = d.statut === 'refusee';
-    const bienMembre = (state.biensServeur || []).find((x) => d.email && x.email && x.email.toLowerCase() === d.email.toLowerCase());
+    const bienMembre = (state.biensServeur || []).find((x) => (d.leadId && x.leadId === d.leadId) || (d.email && x.email && x.email.toLowerCase() === d.email.toLowerCase()));
     const bloquee = !!(bienMembre && bienMembre.exclusivite && bienMembre.exclusivite.statut === 'alerte_doublon');
     const statutBadge = refusee ? '<span class="se-badge muted">Refusée</span>' : d.statut === 'suspendue' ? '<span class="se-badge warn">Suspendue</span>' : n ? '<span class="se-badge warn">En attente</span>' : '<span class="se-badge open">Validée</span>';
     const profil = lead ? lead.type : (d.role === 'vendeur' ? 'vendeur' : d.role === 'mixte' ? 'mixte' : 'acquereur');
