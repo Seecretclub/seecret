@@ -2297,21 +2297,28 @@ app.post('/api/leads/fusion', requireAdmin, (req, res) => {
   writeDb(db);
   res.json({ ok: true, garde: resumeLead(db, A) });
 });
-// RGPD : un prospect sans aucun échange depuis 3 ans doit être supprimé ou
-// anonymisé (recommandation CNIL). Les membres acceptés restent tant que leur
-// compte vit. L'anonymisation est irréversible : elle est toujours confirmée.
-const RGPD_JOURS = 3 * 365;
-app.get('/api/leads/rgpd', requireAdmin, (req, res) => {
+// Contacts à relancer : la CNIL admet de garder un prospect 3 ans après son
+// dernier échange, et plus longtemps s'il a répondu à une relance avant cette
+// échéance. Cette liste montre les non-membres sans échange depuis 30 mois ou
+// plus, pour les relancer à temps (futurs mails automatiques). Rien n'est effacé.
+const RELANCE_JOURS = 913; // 30 mois
+app.get('/api/leads/relances', requireAdmin, (req, res) => {
   const db = readDb(); const derniere = {};
   const noter = (id, at) => { if (id && at && (!derniere[id] || at > derniere[id])) derniere[id] = at; };
   (db.activites || []).forEach((a) => noter(a.leadId, a.at)); (db.messages || []).forEach((m) => noter(m.leadId, m.at));
   (db.demandes || []).forEach((d) => noter(d.leadId, d.cree)); (db.offres || []).forEach((o) => noter(o.leadId, o.cree));
   const now = Date.now();
-  const liste = db.leads.filter((l) => !l.anonymiseLe && !l.demo && ROLES_STAFF.indexOf(roleOf(l)) === -1 && l.statut !== 'accepte')
-    .map((l) => { const d = derniere[l.id] || l.majLe || l.cree || ''; return Object.assign(resumeLead(db, l), { derniere: d, jours: d ? Math.floor((now - Date.parse(d)) / 864e5) : 99999 }); })
-    .filter((x) => x.jours >= RGPD_JOURS).sort((a, b) => b.jours - a.jours);
-  res.json({ ok: true, seuilJours: RGPD_JOURS, leads: liste });
+  const liste = db.leads.filter((l) => !l.anonymiseLe && !l.demo && !l.fusionneDans && ROLES_STAFF.indexOf(roleOf(l)) === -1 && l.statut !== 'accepte')
+    .map((l) => {
+      const d = derniere[l.id] || l.majLe || l.cree || ''; const t = Date.parse(d);
+      const ech = isNaN(t) ? '' : new Date(new Date(t).setFullYear(new Date(t).getFullYear() + 3)).toISOString();
+      return Object.assign(resumeLead(db, l), { derniere: d, jours: isNaN(t) ? 99999 : Math.floor((now - t) / 864e5), echeance: ech, depasse: !!ech && ech < new Date().toISOString() });
+    })
+    .filter((x) => x.jours >= RELANCE_JOURS).sort((a, b) => b.jours - a.jours);
+  res.json({ ok: true, seuilJours: RELANCE_JOURS, leads: liste });
 });
+// Effacement à la demande d'un contact (droit à l'effacement) : pas de bouton
+// dans le CRM, utilisable seulement sur demande expresse, avec confirmation.
 app.post('/api/leads/:id/anonymiser', requireAdmin, (req, res) => {
   const db = readDb(); const l = db.leads.find((x) => x.id === req.params.id);
   if (!l) return res.status(404).json({ error: 'Lead introuvable' });
