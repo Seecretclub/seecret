@@ -324,7 +324,7 @@
     : '');
   const suivisCount = () => state.suivis.length;
   const visitesEnAttente = () => state.visites.filter((v) => v.statut === 'demandee').length;
-  const offresRecues = () => state.offres.filter((o) => o.sens === 'recue' && o.statut === 'recue').length;
+  const offresRecues = () => ((state.journal && state.journal.offresRecues) || []).filter((o) => o.statut === 'en_attente').length;
   const offresEnCours = () => state.offres.filter((o) => o.statut === 'envoyee' || o.statut === 'recue').length;
 
   /* ================================ rendu ================================ */
@@ -1695,7 +1695,10 @@ function edStat(label, value) {
               : demande
                 ? '<p class="se-hint" style="margin-top:10px">Demande de ' + libelleDemande + ' envoyée à votre agent, en attente de validation.</p>'
                 : (b.statut === 'brouillon' || b.statut === 'mandat')
-                  ? '<p class="se-hint" style="margin-top:10px">Votre fiche est en préparation : complétez-la puis demandez sa mise en ligne. Votre agent la vérifie avant qu’elle soit visible des membres.</p>'
+                  ? '<p class="se-hint" style="margin-top:10px">Votre fiche est en préparation : complétez-la puis demandez sa mise en ligne. Votre agent la vérifie avant qu’elle soit visible des membres.</p>' +
+                    ((b.photos || []).length >= 3
+                      ? '<button class="se-btn block" type="button" data-act="mon-bien-publier" style="margin-top:10px">Demander la mise en ligne</button>'
+                      : '<p class="se-hint" style="margin-top:10px;color:var(--color-warn,#9a6b12)">Ajoutez encore ' + (3 - (b.photos || []).length) + ' photo' + (3 - (b.photos || []).length > 1 ? 's' : '') + ' pour pouvoir demander la mise en ligne (3 minimum).</p>')
                 : b.statut === 'a_valider'
                   ? '<p class="se-hint" style="margin-top:10px">Votre agent vérifie votre fiche. Dès qu’il la valide, votre bien passe en avant-première, visible des membres.</p>'
                   : '<p class="se-hint" style="margin-top:10px">Le suivi de ce statut se fait désormais avec votre agent.</p>') +
@@ -2481,42 +2484,33 @@ function edStat(label, value) {
 
   /* --------------------------------- offres ------------------------------- */
 
+  // Offres : celles que le membre a faites et celles reçues sur son bien, lues
+  // sur le serveur. La décision passe par l'agent, qui recueille l'avis du
+  // propriétaire : aucun bouton « Accepter » ici.
   function viewOffres() {
-    const envoyees = state.offres.filter((o) => o.sens === 'envoyee');
-    const recues = state.offres.filter((o) => o.sens === 'recue');
-
-    const item = (o, recue) => {
-      const b = bien(o.bienId);
-      const ref = b ? b.prix : o.montant;
-      const delta = pct(o.montant, ref);
-      return '<div class="se-list-item" style="align-items:flex-start">' +
-        (b ? '<img class="se-thumb" src="' + photoOf(b) + '" alt=""/>' : '') +
-        '<div style="flex:1;min-width:0">' +
-          '<div style="font-size:14.5px">' + esc(b ? b.titre : 'Bien retiré') + '</div>' +
-          '<div class="se-hint">' + euro(o.montant) + ' · ' + (delta > 0 ? '+' : '') + delta + ' % vs prix · ' + dateFR(o.at) + '</div>' +
-          (o.message ? '<div class="se-hint" style="margin-top:4px;font-style:italic">« ' + esc(o.message) + ' »</div>' : '') +
-          (recue ? '<div class="se-hint" style="margin-top:4px">De ' + esc(o.auteur || 'membre vérifié') + '</div>' : '') +
-        '</div>' +
-        (recue && o.statut === 'recue'
-          ? '<div class="se-row" style="gap:6px"><button class="se-btn ghost sm" data-act="offre-refuser" data-id="' + o.id + '">Refuser</button><button class="se-btn sm" data-act="offre-accepter" data-id="' + o.id + '">Accepter</button></div>'
-          : '<span class="se-badge ' + (o.statut === 'acceptee' ? 'open' : o.statut === 'refusee' ? 'muted' : 'warn') + '">' + statutOffre(o.statut) + '</span>') +
-      '</div>';
-    };
-
-    return viewHead('Offres', 'Vos offres',
-      'Une offre se fait avant même que le bien n’apparaisse sur le marché.') +
+    if (!state.__journalOffres) { state.__journalOffres = true; chargerJournal().then(() => { if (parseRoute().name === 'offres') render(); }); }
+    const j = state.journal || {};
+    const envoyees = j.offres || [];
+    const recues = j.offresRecues || [];
+    const badgeO = (st) => '<span class="se-badge ' + (st === 'acceptee' ? 'open' : st === 'refusee' ? 'muted' : 'warn') + '">' + statutOffre(st) + '</span>';
+    const ligne = (titre, detail, st, lien) => '<div class="se-list-item" style="align-items:flex-start;flex-wrap:wrap;gap:8px">' +
+      '<div style="flex:1 1 200px;min-width:0"><div style="font-size:14.5px">' + (lien ? '<a href="' + lien + '" style="color:inherit">' + esc(titre) + '</a>' : esc(titre)) + '</div>' +
+      '<div class="se-hint">' + detail + '</div></div>' + badgeO(st) + '</div>';
+    return viewHead('Offres', 'Vos offres', 'Votre agent transmet chaque offre et vous tient informé de la réponse.') +
       '<div class="se-grid cols-2" style="align-items:start">' +
         '<div class="se-card"><h3>Offres envoyées</h3>' +
-          (envoyees.length ? '<div class="se-list" style="margin-top:8px">' + envoyees.map((o) => item(o, false)).join('') + '</div>' : '<p class="se-muted" style="margin-top:8px">Aucune offre envoyée.</p>') +
+          (envoyees.length ? '<div class="se-list" style="margin-top:8px">' + envoyees.map((o) => ligne(o.titre, euro(o.montant) + ' honoraires inclus · ' + dateFR(o.cree) + (o.statut === 'contre' && o.contre ? ' · contre-proposition : ' + euro(o.contre) : ''), o.statut, '#/bien/' + o.bienId)).join('') + '</div>' : '<p class="se-muted" style="margin-top:8px">Aucune offre envoyée.</p>') +
         '</div>' +
         '<div class="se-card"><h3>Offres reçues</h3>' +
-          (recues.length ? '<div class="se-list" style="margin-top:8px">' + recues.map((o) => item(o, true)).join('') + '</div>' : '<p class="se-muted" style="margin-top:8px">' + (maFiche() ? 'Aucune offre pour votre bien.' : 'Déposez votre bien pour recevoir des offres.') + '</p>') +
+          (recues.length ? '<div class="se-list" style="margin-top:8px">' + recues.map((o) => ligne(o.titre, euro(o.montantNet) + ' net vendeur · ' + dateFR(o.cree), o.statut, '')).join('') + '</div>' +
+            '<p class="se-hint" style="margin-top:10px">Votre agent vous présente chaque offre et recueille votre décision.</p>'
+            : '<p class="se-muted" style="margin-top:8px">' + (maFiche() ? 'Aucune offre pour votre bien.' : 'Déposez votre bien pour recevoir des offres.') + '</p>') +
         '</div>' +
       '</div>';
   }
 
   function statutOffre(s) {
-    return { envoyee: 'Envoyée', recue: 'Nouvelle', acceptee: 'Acceptée', refusee: 'Refusée', contre: 'Contre-offre' }[s] || s;
+    return { en_attente: 'En attente', envoyee: 'Envoyée', recue: 'Nouvelle', acceptee: 'Acceptée', refusee: 'Refusée', contre: 'Contre-offre' }[s] || s;
   }
 
   /* -------------------------------- messages ------------------------------ */
@@ -2765,6 +2759,15 @@ function edStat(label, value) {
         if (n) n.lue = true;
         render();
       } catch (e) { toast(e.message || 'Action impossible.', 'warn'); }
+    },
+    'mon-bien-publier': async (el) => {
+      el.disabled = true;
+      try {
+        const r = await API.send('PATCH', '/api/mon-bien', { statut: 'avant-premiere' });
+        state.monBien = Object.assign({}, state.monBien, r.bien || { statut: 'a_valider' });
+        render();
+        toast('Demande envoyée : votre agent vérifie votre fiche avant sa mise en ligne.', 'ok');
+      } catch (e) { el.disabled = false; toast(e.message || 'Envoi impossible.', 'warn'); }
     },
     'visibilite': async (el) => {
       try {
@@ -3397,6 +3400,8 @@ function edStat(label, value) {
           message: String(data.get('message') || '')
         });
         modal = null;
+        render();
+        chargerJournal().then(() => render());
         toast('Votre offre a été transmise à l’agence (statut : en attente).', 'ok');
       } catch (err) { toast(err.message || 'Envoi impossible.', 'warn'); }
       return;
