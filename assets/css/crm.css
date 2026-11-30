@@ -863,3 +863,14 @@ body.se-maps-open { overflow: hidden; }
 .pl-col .pl-ev { overflow: hidden; }
 .se-etapes { margin: 10px 0 8px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.55; }
 .se-etapes code { font-size: 12.5px; background: rgba(0,0,0,.05); padding: 1px 5px; border-radius: 6px; overflow-wrap: anywhere; }
+
+/* Relances email */
+.rl-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+.rl-stats > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; background: rgba(0,0,0,.025); }
+.rl-stats b { font-size: 20px; font-weight: 500; } .rl-stats span { font-size: 12px; color: var(--color-taupe); }
+.rl-dns { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 12px; font-size: 13px; }
+.rl-grille { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .rl-grille { grid-template-columns: 1fr; } }
+.rl-liste { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; max-height: 520px; overflow-y: auto; }
+.rl-dest { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--color-stroke-faint, #eeebe6); cursor: pointer; }
+.rl-dest > span { flex: 1; min-width: 0; display: flex; flex-direction: column; } .rl-dest small { color: var(--color-taupe); font-size: 12px; overflow-wrap: anywhere; }

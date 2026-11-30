@@ -1665,6 +1665,7 @@
       'robot-dpe': viewRobotDpe,
       rapprochements: viewRapprochements,
       tracking: viewTracking,
+      relances: viewRelances,
       membres: viewMembres,
       'biens-club': viewBiensClub,
       visites: viewVisites,
@@ -1786,6 +1787,7 @@
         '<nav class="se-nav se-nav-more">' +
           nav('rapprochements', r.name, 'tag', 'Rapprochements') +
           nav('tracking', r.name, 'search', 'Tracking') +
+          nav('relances', r.name, 'chat', 'Relances email') +
         '</nav>' +
         '<div class="se-nav-label">Suivi</div>' +
         '<nav class="se-nav se-nav-more">' +
@@ -1823,7 +1825,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', visites: 'Planning', offres: 'Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -6572,6 +6574,73 @@
     return '<' + (lien ? 'a' : 'div') + ' class="pl-ev pl-' + e.sorte + '"' + lien + (style ? ' style="' + style + '"' : '') + ' title="' + esc((PL_SORTE[e.sorte] || '') + ' · ' + e.titre) + '">' +
       '<b>' + esc(Number(e.heure.slice(0, 2)) + ' h ' + e.heure.slice(3)) + (e.fin ? '–' + esc(Number(e.fin.slice(0, 2)) + ' h ' + e.fin.slice(3)) : '') + '</b><span>' + esc(e.titre) + '</span><small>' + sousTitre + '</small></' + (lien ? 'a' : 'div') + '>';
   }
+  // Relances par email : quatre publics, 3 relances max, chaque vague validée,
+  // envoi progressif en file d'attente, santé de l'envoi.
+  let RELANCES = null; let RELANCES_CHARGE = false;
+  async function chargerRelances(force) {
+    if (RELANCES_CHARGE || (RELANCES && !force)) return;
+    RELANCES_CHARGE = true;
+    try { const r = await fetch('/api/relances'); if (r.ok) RELANCES = await r.json(); } catch (e) { /* hors ligne */ }
+    RELANCES_CHARGE = false;
+    if (parseRoute().name === 'relances') render();
+  }
+  const BROUILLONS_RELANCE = {};
+  document.addEventListener('input', (e) => { const k = e.target && e.target.getAttribute && e.target.getAttribute('data-relance-champ'); if (k) BROUILLONS_RELANCE[k] = e.target.value; });
+  document.addEventListener('change', (e) => { const id = e.target && e.target.getAttribute && e.target.getAttribute('data-relance-coche'); if (id) { state.__relanceExclus = state.__relanceExclus || {}; state.__relanceExclus[id] = !e.target.checked; } });
+  function viewRelances() {
+    chargerRelances();
+    if (!RELANCES) return head('Prospection', 'Relances email', '') + '<div class="se-card"><p class="se-hint">Chargement…</p></div>';
+    const R = RELANCES; const segId = state.__relanceSeg || 'candidats';
+    const seg = R.segments.find((x) => x.id === segId) || R.segments[0];
+    const etapes = [1, 2, 3].map((e) => seg.eligibles.filter((x) => x.etape === e));
+    const etape = state.__relanceEtape && etapes[state.__relanceEtape - 1].length ? state.__relanceEtape : (etapes.findIndex((x) => x.length) + 1 || 1);
+    const liste = etapes[etape - 1];
+    const ex = state.__relanceExclus || {};
+    const choisis = liste.filter((x) => !ex[x.leadId]);
+    const cleS = seg.id + ':' + etape + ':sujet', cleT = seg.id + ':' + etape + ':texte';
+    const modele = seg.modeles[etape - 1] || { sujet: '', texte: '' };
+    const sujet = BROUILLONS_RELANCE[cleS] != null ? BROUILLONS_RELANCE[cleS] : modele.sujet;
+    const texte = BROUILLONS_RELANCE[cleT] != null ? BROUILLONS_RELANCE[cleT] : modele.texte;
+    const E = R.envoi || {}; const sa = R.sante || {}; const dom = R.domaine;
+    const pct = (x) => (Math.round(x * 1000) / 10) + ' %';
+    const ok = (b) => b ? '<span class="se-badge open">OK</span>' : '<span class="se-badge warn">À faire</span>';
+    const sante = '<div class="se-card"><div class="se-card-head"><h3>Santé de l’envoi</h3>' + (E.pause ? '<button class="se-btn sm" data-act="relances-pause" data-id="reprendre">Reprendre les envois</button>' : '<button class="se-btn ghost sm" data-act="relances-pause" data-id="pause">Mettre en pause</button>') + '</div>' +
+      (E.pause ? '<div class="se-note" style="background:var(--color-alert-soft);color:var(--color-alert);margin-top:8px"><b>Envois en pause.</b> ' + esc(E.pause.raison || '') + '</div>' : '') +
+      '<div class="rl-stats">' +
+        '<div><b>' + (E.envoyesAujourdhui || 0) + ' / ' + (E.quota || 0) + '</b><span>envoyés aujourd’hui (plafond progressif, max ' + (E.maxJour || 0) + ')</span></div>' +
+        '<div><b>' + (E.enAttente || 0) + '</b><span>en file d’attente' + (E.enAttente ? (E.fenetreOuverte ? ' · envoi en cours' : ' · reprend lun.–ven. 9 h') : '') + '</span></div>' +
+        '<div><b>' + pct(sa.tauxRebond || 0) + '</b><span>adresses en erreur (30 j) · seuil 4 %</span></div>' +
+        '<div><b>' + pct(sa.tauxPlainte || 0) + '</b><span>plaintes spam (30 j) · seuil 0,1 %</span></div>' +
+      '</div>' +
+      '<div class="rl-dns"><span>Domaine d’envoi <b>' + esc(dom ? dom.domaine : '—') + '</b></span>' + (dom ? '<span>SPF ' + ok(dom.spf) + '</span><span>DKIM ' + ok(dom.dkim) + '</span><span>DMARC ' + ok(dom.dmarc) + (dom.dmarcPolitique ? ' <small>(' + esc(dom.dmarcPolitique) + ')</small>' : '') + '</span>' : '') +
+        '<span>Retour des rebonds ' + ok(E.webhook) + '</span></div>' +
+      '<p class="se-hint" style="margin-top:8px">Envoi un par un, espacé de 45 s à 2 min, du lundi au vendredi de 9 h à 19 h, une seule relance par personne et par jour. Désinscription en un clic dans chaque email.</p></div>';
+    const onglets = '<div class="se-tabs" style="margin:18px 0 12px">' + R.segments.map((x) => '<a href="#" data-act="relances-seg" data-id="' + x.id + '" class="' + (x.id === seg.id ? 'active' : '') + '">' + esc(x.libelle) + '<span>' + x.eligibles.length + '</span></a>').join('') + '</div>';
+    const etapesTabs = '<div class="se-row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">' + [1, 2, 3].map((e) => '<button class="se-btn ' + (e === etape ? 'soft' : 'ghost') + ' sm" data-act="relances-etape" data-id="' + e + '"' + (etapes[e - 1].length ? '' : ' disabled') + '>' + (e === 1 ? '1re' : e + 'e') + ' relance · ' + etapes[e - 1].length + '</button>').join('') + '</div>';
+    const arme = state.__relanceArme === seg.id + ':' + etape;
+    const corps = liste.length
+      ? '<div class="rl-grille"><div class="se-card"><h3>Destinataires (' + choisis.length + ' / ' + liste.length + ')</h3><div class="rl-liste">' +
+          liste.map((x) => '<label class="rl-dest"><input type="checkbox" data-relance-coche="' + esc(x.leadId) + '"' + (ex[x.leadId] ? '' : ' checked') + '/><span><b>' + esc(x.nom) + '</b><small>' + esc(x.email) + ' · ' + esc(x.raison) + '</small></span></label>').join('') + '</div></div>' +
+        '<div class="se-card"><h3>Message</h3>' +
+          '<div class="se-field" style="margin-top:8px"><label>Objet</label><input class="se-input" data-relance-champ="' + esc(cleS) + '" value="' + esc(sujet) + '"/></div>' +
+          '<div class="se-field" style="margin-top:10px"><label>Texte</label><textarea class="se-textarea" data-relance-champ="' + esc(cleT) + '" style="min-height:240px">' + esc(texte) + '</textarea></div>' +
+          '<p class="se-hint">Remplacés pour chaque personne : {prenom}, {agent}' + (seg.id === 'candidats' ? ', {manquants}' : seg.id === 'inactifs' ? ', {lien}' : ', {oui} (lien « Je suis intéressé(e) »)') + '. Le lien de désinscription est ajouté automatiquement.</p>' +
+          (arme
+            ? '<div class="se-note" style="margin-top:10px">Mettre <b>' + choisis.length + ' email' + (choisis.length > 1 ? 's' : '') + '</b> en file d’attente ? Ils partiront un par un, au rythme autorisé (' + Math.max(0, (E.quota || 0) - (E.envoyesAujourdhui || 0)) + ' encore possible(s) aujourd’hui).</div><div class="se-row" style="gap:8px;margin-top:8px"><button class="se-btn sm" data-act="relances-envoyer">Confirmer</button><button class="se-btn ghost sm" data-act="relances-desarmer">Annuler</button></div>'
+            : '<button class="se-btn" style="margin-top:12px" data-act="relances-armer"' + (choisis.length && !E.pause ? '' : ' disabled') + '>Envoyer à ' + choisis.length + ' personne' + (choisis.length > 1 ? 's' : '') + '</button>') +
+        '</div></div>'
+      : '<div class="se-card se-empty"><div class="se-empty-title">Personne à relancer pour l’instant</div><p>' + (seg.id === 'candidats' ? 'Candidatures de plus de 3 jours à qui il manque une pièce.' : seg.id === 'inactifs' ? 'Membres sans connexion depuis 30 jours.' : seg.id === 'anciens' ? 'Contacts non membres sans échange depuis 30 mois (hors fichiers importés).' : 'SCI et sociétés importées, et particuliers dont l’accord est noté.') + '</p></div>';
+    const courrier = seg.id === 'proprietaires' && seg.courrier.length
+      ? '<div class="se-card" style="margin-top:16px"><h3>À contacter par courrier (' + seg.courrier.length + ')</h3><p class="se-hint">Particuliers importés sans accord pour l’email : la loi interdit de les démarcher par email. Notez leur accord s’ils vous l’ont donné (rendez-vous, téléphone, courrier).</p><div class="rl-liste">' +
+          seg.courrier.slice(0, 50).map((x) => '<div class="rl-dest"><span><b><a href="#/client/srv-' + esc(x.leadId) + '" style="color:inherit">' + esc(x.nom) + '</a></b><small>' + esc(x.adresse || 'adresse non renseignée') + '</small></span><button class="se-btn ghost sm" data-act="relances-accord" data-id="' + esc(x.leadId) + '">Noter son accord</button></div>').join('') + (seg.courrier.length > 50 ? '<p class="se-hint">… et ' + (seg.courrier.length - 50) + ' autres.</p>' : '') + '</div></div>'
+      : '';
+    const histo = (R.campagnes || []).length
+      ? '<div class="se-card" style="margin-top:16px"><h3>Vagues envoyées</h3><div class="se-list" style="margin-top:6px">' + R.campagnes.map((c) => '<div class="se-list-item" style="flex-wrap:wrap;gap:8px"><div style="flex:1 1 220px;min-width:0"><div style="font-size:14px">' + esc(c.sujet) + '</div><div class="se-hint">' + esc((R.segments.find((x) => x.id === c.segment) || {}).libelle || c.segment) + ' · ' + (c.etape === 1 ? '1re' : c.etape + 'e') + ' relance · ' + dFR(c.envoyeLe) + ' · ' + esc(c.par || '') + '</div></div><span class="se-hint">' + c.envoyes + ' envoyé(s)' + (c.attente ? ' · ' + c.attente + ' en attente' : '') + (c.annules ? ' · ' + c.annules + ' écarté(s)' : '') + '</span>' + (c.attente ? '<button class="se-btn ghost sm" data-act="relances-annuler-file" data-id="' + esc(c.id) + '">Annuler l’attente</button>' : '') + '</div>').join('') + '</div></div>'
+      : '';
+    return head('Prospection', 'Relances email', 'Chaque vague est validée par vous, puis part progressivement pour protéger la réputation de seecret.fr.') +
+      sante + onglets + etapesTabs + corps + courrier + histo;
+  }
+
   function viewVisites() {
     const debut = state.__plDebut ? new Date(state.__plDebut + 'T00:00:00') : lundiDe(new Date());
     const jours = Array.from({ length: 7 }, (_, i) => { const d = new Date(debut); d.setDate(d.getDate() + i); return d; });
@@ -7688,6 +7757,7 @@
       groupe('Intelligence') +
       item('rapprochements', ICONS.tag, 'Rapprochements') +
       item('tracking', ICONS.search, 'Tracking') +
+      item('relances', ICONS.chat, 'Relances email') +
       groupe('Suivi') +
       item('visites', ICONS.calendar, 'Planning') +
       item('offres', ICONS.tag, 'Offres', offresNouvelles()) +
@@ -7911,6 +7981,28 @@
       render();
     },
     'planning-jour': (el, id) => { state.__plJour = id; render(); },
+    'relances-seg': (el, id) => { state.__relanceSeg = id; state.__relanceEtape = 0; state.__relanceArme = ''; render(); },
+    'relances-etape': (el, id) => { state.__relanceEtape = Number(id); state.__relanceArme = ''; render(); },
+    'relances-armer': () => { state.__relanceArme = (state.__relanceSeg || 'candidats') + ':' + (state.__relanceEtape || 0); const R = RELANCES; if (R) { const seg = R.segments.find((x) => x.id === (state.__relanceSeg || 'candidats')) || R.segments[0]; const et = [1, 2, 3].map((e) => seg.eligibles.filter((x) => x.etape === e)); const e = state.__relanceEtape && et[state.__relanceEtape - 1].length ? state.__relanceEtape : (et.findIndex((x) => x.length) + 1 || 1); state.__relanceArme = seg.id + ':' + e; } render(); },
+    'relances-desarmer': () => { state.__relanceArme = ''; render(); },
+    'relances-envoyer': async (el) => {
+      const [segId, etS] = String(state.__relanceArme || '').split(':'); const etape = Number(etS);
+      const seg = RELANCES.segments.find((x) => x.id === segId); if (!seg) return;
+      const ex = state.__relanceExclus || {};
+      const ids = seg.eligibles.filter((x) => x.etape === etape && !ex[x.leadId]).map((x) => x.leadId);
+      const zS = document.querySelector('[data-relance-champ="' + segId + ':' + etape + ':sujet"]'); const zT = document.querySelector('[data-relance-champ="' + segId + ':' + etape + ':texte"]');
+      el.disabled = true;
+      try {
+        const r = await fetch('/api/relances/envoyer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ segment: segId, etape: etape, sujet: zS ? zS.value : '', texte: zT ? zT.value : '', leadIds: ids }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Envoi impossible');
+        state.__relanceArme = ''; await chargerRelances(true);
+        toast(j.enFile + ' email(s) en file d’attente' + (j.fenetreOuverte ? ' : ' + j.aujourdhui + ' partiront aujourd’hui.' : ' : départ au prochain créneau (lun.–ven. 9 h–19 h).'), 'ok');
+      } catch (e) { el.disabled = false; toast(e.message, 'warn'); }
+    },
+    'relances-pause': async (el, id) => { await fetch('/api/relances/pause', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reprendre: id === 'reprendre' }) }); await chargerRelances(true); toast(id === 'reprendre' ? 'Envois repris.' : 'Envois en pause.', 'ok'); },
+    'relances-annuler-file': async (el, id) => { el.disabled = true; const r = await fetch('/api/relances/file/annuler', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ campagneId: id }) }); const j = await r.json().catch(() => ({})); await chargerRelances(true); toast((j.annules || 0) + ' email(s) retiré(s) de la file.', 'ok'); },
+    'relances-accord': async (el, id) => { el.disabled = true; const r = await fetch('/api/leads/' + encodeURIComponent(id) + '/consentement', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accord: true }) }); if (r.ok) { await chargerRelances(true); toast('Accord noté : ce contact peut recevoir l’email.', 'ok'); } else { el.disabled = false; toast('Impossible de noter l’accord.', 'warn'); } },
     'rdv-nouveau': () => { state.__rdvSuppr = ''; modal = rdvModal(null); render(); },
     'rdv-ouvrir': (el, id) => { const a = AGENDA && (AGENDA.evenements || []).find((x) => x.id === id); if (a) { state.__rdvSuppr = ''; modal = rdvModal(a); render(); } },
     'rdv-suppr-armer': (el, id) => { state.__rdvSuppr = id; const a = AGENDA && (AGENDA.evenements || []).find((x) => x.id === id); modal = rdvModal(a); render(); },
