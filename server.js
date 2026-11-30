@@ -3146,8 +3146,13 @@ app.get('/api/mon-journal', requireAuth, (req, res) => {
     offres: (db.offres || []).filter((o) => o.bienId === mien.id).length
   } : null;
   const messages = (db.messages || []).filter((m) => m.leadId === lead.id);
+  // Offres reçues sur le bien du membre : montant net vendeur et statut, sans
+  // l'identité de l'acquéreur (l'agent présente chaque offre au propriétaire).
+  const offresRecues = mien ? (db.offres || []).filter((o) => o.bienId === mien.id).map((o) => ({
+    id: o.id, bienId: o.bienId, titre: titreDe(o.bienId), montantNet: o.montantNet || o.montant, statut: o.statut, cree: o.cree
+  })).sort((a, b) => String(b.cree).localeCompare(String(a.cree))).slice(0, 20) : [];
   res.json({
-    ok: true, agent: agentDuMembre(db, lead), visites: visites, offres: offres, baisses: baisses.slice(0, 12), monBien: monBien,
+    ok: true, agent: agentDuMembre(db, lead), visites: visites, offres: offres, offresRecues: offresRecues, baisses: baisses.slice(0, 12), monBien: monBien,
     messagesNonLus: messages.filter((m) => m.de === 'agent' && !m.luMembre).length
   });
 });
@@ -3305,7 +3310,9 @@ app.get('/api/catalogue', requireAuth, (req, res) => {
 
 app.patch('/api/mon-bien', requireAuth, (req, res) => {
   const b = bienDuMembre(req.db, req.lead);
+  if (!b) return res.status(404).json({ error: 'Aucun bien enregistré sur votre compte.' });
   const body = req.body || {};
+  if (body.statut === 'avant-premiere' && (b.photos || []).length < 3) return res.status(400).json({ error: 'Ajoutez au moins 3 photos avant de demander la mise en ligne.' });
   // Une fois le bien validé par l'agence, plus aucune modification directe :
   // tout changement passe par une demande de modification (POST
   // /api/mon-bien/modification) que l'agent valide dans le CRM.
