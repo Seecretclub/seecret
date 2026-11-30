@@ -2097,6 +2097,8 @@ function edStat(label, value) {
     if (qs.has('email') || qs.has('code')) { qs.delete('email'); qs.delete('code'); history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : '') + location.hash); }
   } catch (e) { /* rien */ }
   async function demarrer() {
+    // Les filtres du catalogue s'ouvrent seulement sur demande (jamais ouverts d'office à l'arrivée).
+    state.__filtresOuverts = false;
     const token = new URLSearchParams(location.search).get('token');
     if (token) {
       try {
