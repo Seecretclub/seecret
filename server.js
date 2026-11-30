@@ -6444,7 +6444,11 @@ async function sciDeces(d) {
     const naiss = String((x.birth && x.birth.date) || '');
     return last === nomN && firsts.some((f) => f === prenomN) && (mois.length === 6 ? naiss.slice(0, 6) === mois : naiss.slice(0, 4) === an);
   });
-  return ok ? { date: String((ok.death && ok.death.date) || ''), lieu: ((ok.death && ok.death.location) || {}).city || '' } : { aucun: true };
+  // Format réel vérifié (30/11/2026) : date « AAAAMMJJ », ville parfois en liste.
+  if (!ok) return { aucun: true };
+  const dd = String((ok.death && ok.death.date) || '').replace(/[^0-9]/g, '');
+  const ville = ((ok.death && ok.death.location) || {}).city;
+  return { date: dd.length === 8 ? dd.slice(0, 4) + '-' + dd.slice(4, 6) + '-' + dd.slice(6, 8) : dd, lieu: Array.isArray(ville) ? String(ville[0] || '') : String(ville || '') };
 }
 // Autres sociétés d'un gérant (Annuaire des entreprises, recherche par personne).
 async function sciAutresSocietes(d, siren) {
