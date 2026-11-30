@@ -1873,7 +1873,17 @@ function edStat(label, value) {
       chargerJournal().then(() => { state.__journalDemande = false; if (['mon-bien', 'messages'].indexOf(parseRoute().name) > -1) render(); });
     }
     const view = views[r.name] || edViewAccueil;
-    app().innerHTML = edShell(r, view(r));
+    // Même page : on garde la position et la hauteur pendant que les photos se
+    // rechargent, sinon l'écran saute (clic sur « Suivre ce bien », etc.).
+    const memePage = r.name === lastRoute;
+    const yAvant = window.scrollY; const racine = app();
+    if (memePage) racine.style.minHeight = racine.offsetHeight + 'px';
+    racine.innerHTML = edShell(r, view(r));
+    if (memePage) {
+      if (Math.abs(window.scrollY - yAvant) > 1) window.scrollTo(0, yAvant);
+      clearTimeout(render.__minuteur);
+      render.__minuteur = setTimeout(() => { racine.style.minHeight = ''; }, 1500);
+    } else racine.style.minHeight = '';
 
     if (modal) {
       const back = document.createElement('div');
@@ -2894,10 +2904,12 @@ function edStat(label, value) {
       commit();
       try {
         const r = await API.send('POST', '/api/suivis/' + encodeURIComponent(id));
+        const pareil = JSON.stringify((r.suivis || state.suivis).slice().sort()) === JSON.stringify(state.suivis.slice().sort());
         state.suivis = r.suivis || state.suivis;
         const b = state.biens.find((x) => x.id === id);
         if (b) b.suiveurs = r.suiveurs || 0;
-        commit();
+        // Le serveur confirme ce qui est déjà affiché : pas de second redessin.
+        if (pareil) save(); else commit();
         toast(r.suivi ? 'Bien ajouté à vos favoris.' : 'Bien retiré de vos favoris.', 'ok');
       } catch (e) {
         state.suivis = avant;

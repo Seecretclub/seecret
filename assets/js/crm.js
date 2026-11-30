@@ -1681,7 +1681,19 @@
     // Le menu de gauche garde sa position de défilement d'un affichage à l'autre.
     const defilants = () => Array.prototype.filter.call(document.querySelectorAll('.se-side, .se-side *'), (e) => e.scrollHeight > e.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(e).overflowY));
     defilants().forEach((e, i) => { (state.__menuScroll = state.__menuScroll || {})[i] = e.scrollTop; });
+    // Même page : position de la fenêtre et hauteur gardées pendant le redessin
+    // (sinon l'écran saute à l'ouverture d'une fenêtre ou à l'enregistrement).
+    const cleRoute = r.name + '/' + (r.param || '');
+    const memePage = cleRoute === state.__routeAffichee;
+    const yAvant = window.scrollY; const racine = app();
+    if (memePage) racine.style.minHeight = racine.offsetHeight + 'px';
     app().innerHTML = shell(r, view(r));
+    if (memePage) {
+      if (Math.abs(window.scrollY - yAvant) > 1) window.scrollTo(0, yAvant);
+      clearTimeout(render.__minuteur);
+      render.__minuteur = setTimeout(() => { racine.style.minHeight = ''; }, 1500);
+    } else racine.style.minHeight = '';
+    state.__routeAffichee = cleRoute;
     if (state.__menuScroll) defilants().forEach((e, i) => { if (state.__menuScroll[i]) e.scrollTop = state.__menuScroll[i]; });
     if (r.name === 'robot-radar' && state.robotShowMap) setTimeout(initRobot, 60);
     if (r.name === 'radar' && radar.vue === 'carte') setTimeout(initRadarCarte, 60);
