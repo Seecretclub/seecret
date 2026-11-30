@@ -191,7 +191,7 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '20mb' }));
+app.use(express.json({ limit: '20mb', verify: (req, res, buf) => { if ((req.originalUrl || '').indexOf('/api/webhooks/') === 0) req.corpsBrut = buf.toString('utf8'); } }));
 // Si le corps de la requête est invalide ou trop gros (ex. un audio dicté
 // trop long envoyé à Célia), express renvoie par défaut une page d'erreur
 // texte/HTML — qui casse le `.json()` côté client et finit en message
@@ -232,6 +232,8 @@ function readDb() {
   db.selections = Array.isArray(db.selections) ? db.selections : [];
   db.piecesEnAttente = Array.isArray(db.piecesEnAttente) ? db.piecesEnAttente : [];
   db.agenda = Array.isArray(db.agenda) ? db.agenda : [];
+  db.campagnes = Array.isArray(db.campagnes) ? db.campagnes : [];
+  db.fileRelances = Array.isArray(db.fileRelances) ? db.fileRelances : [];
   db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
   // Migration : relie chaque bien/recherche à son lead (leadId) via l'email si manquant.
   db.biens.forEach((b) => {
@@ -624,11 +626,21 @@ function withResendFrom(from) {
   return '"' + nom + '" <' + RESEND_FROM_EMAIL + '>';
 }
 
-async function sendViaResend({ from, to, subject, html }) {
+// Version texte (lisible sans HTML) : un email avec texte + HTML est mieux reçu.
+function texteDepuisHtml(html) {
+  return String(html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|h\d)>/gi, '\n\n')
+    .replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/gi, '$2 ($1)').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+async function sendViaResend({ from, to, subject, html, text, replyTo, headers, expediteur, tags }) {
+  const corps = { from: expediteur ? withResendFrom(from).replace(/<[^>]+>/, '<' + expediteur + '>') : withResendFrom(from), to: Array.isArray(to) ? to : [to], subject, html, text: text || texteDepuisHtml(html) };
+  if (replyTo) corps.reply_to = replyTo;
+  if (headers) corps.headers = headers;
+  if (tags) corps.tags = tags;
   const resp = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: withResendFrom(from), to: [to], subject, html })
+    body: JSON.stringify(corps)
   });
   if (!resp.ok) {
     const body = await resp.text().catch(() => '');
@@ -8796,6 +8808,334 @@ app.get('/api/demandes', requireAdmin, (req, res) => {
     });
   });
   res.json({ ok: true, demandes: demandes, agenceManquants: agenceManquants() });
+});
+
+// ---- Relances par email (requalification), vagues validées par l'agence ----
+// Quatre publics, au plus 3 relances par personne (J+3, J+10, J+30), toujours
+// avec un lien de désinscription. Rien ne part sans validation de la vague
+// dans le CRM. Particuliers importés (jamais contactés) : email seulement si
+// leur accord est noté (art. L34-5 CPCE) ; sinon, courrier.
+const SEGMENTS_RELANCE = {
+  candidats: 'Candidats en attente',
+  inactifs: 'Membres inactifs',
+  anciens: 'Anciens contacts',
+  proprietaires: 'Propriétaires importés'
+};
+const DELAIS_RELANCE = [0, 7, 20]; // jours entre deux relances (la 1re dès l'éligibilité)
+const SOURCES_IMPORTEES = /^(Fichier|Radar|Outil SCI|Aucadastre|ADEME|DVF|Datagma|Dropcontact|FullEnrich|Exa)/i;
+function estImporte(l) { return l.projet === 'prospect' || SOURCES_IMPORTEES.test(String(l.source || '')); }
+function jetonDesinscription(l) { if (!l.jetonDesinscription) l.jetonDesinscription = crypto.randomBytes(16).toString('hex'); return l.jetonDesinscription; }
+function joursDepuis(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? 99999 : Math.floor((Date.now() - t) / 864e5); }
+function dernierEchange(db, l) {
+  let d = l.majLe || l.cree || '';
+  const voir = (x) => { if (x && x > d) d = x; };
+  (db.activites || []).forEach((a) => { if (a.leadId === l.id) voir(a.at); });
+  (db.messages || []).forEach((m) => { if (m.leadId === l.id && !m.interne) voir(m.at); });
+  (db.demandes || []).forEach((x) => { if (x.leadId === l.id) voir(x.cree); });
+  return d;
+}
+function piecesManquantes(l) {
+  const docs = (l.documents || []).map((d) => d.type);
+  const achete = l.projet !== 'vendeur'; const vend = l.projet === 'vendeur' || l.projet === 'mixte';
+  const m = [];
+  if (achete && docs.indexOf('identite') === -1) m.push('une pièce d’identité');
+  if (achete && docs.indexOf('financement') === -1) m.push('un justificatif de financement');
+  if (vend && docs.indexOf('bien') === -1) m.push('le titre de propriété de votre bien');
+  return m;
+}
+// Qui reçoit quoi maintenant, et pourquoi les autres sont écartés.
+function publicRelance(db, segment) {
+  const eligibles = []; const courrier = []; let exclus = 0;
+  db.leads.forEach((l) => {
+    if (l.archive || l.demo || l.anonymiseLe || l.fusionneDans || ROLES_STAFF.indexOf(roleOf(l)) > -1) return;
+    let ok = false; let raison = ''; let debut = '';
+    if (segment === 'candidats') {
+      const dem = (db.demandes || []).find((d) => d.leadId === l.id && d.type === 'candidature' && d.statut === 'nouvelle');
+      if (l.statut !== 'en_attente' || !dem || joursDepuis(dem.cree) < 3) return;
+      const m = piecesManquantes(l); if (!m.length) return;
+      ok = true; raison = 'Manque : ' + m.join(', '); debut = dem.cree;
+    } else if (segment === 'inactifs') {
+      if (l.statut !== 'accepte') return;
+      const derniere = l.derniereConnexion || l.cree;
+      if (joursDepuis(derniere) < 30) return;
+      ok = true; raison = 'Dernière connexion : ' + (l.derniereConnexion ? new Date(l.derniereConnexion).toLocaleDateString('fr-FR') : 'jamais'); debut = derniere;
+    } else if (segment === 'anciens') {
+      if (l.statut === 'accepte' || estImporte(l)) return;
+      const d = dernierEchange(db, l); if (joursDepuis(d) < 913) return;
+      ok = true; raison = 'Dernier échange : ' + (d ? new Date(d).toLocaleDateString('fr-FR') : 'inconnu'); debut = d;
+    } else if (segment === 'proprietaires') {
+      if (!estImporte(l) || l.statut === 'accepte') return;
+      const morale = l.natureLead === 'sci' || l.natureLead === 'societe' || l.type === 'sci';
+      if (!morale && !(l.consentEmail && l.consentEmail.le)) { courrier.push({ leadId: l.id, nom: nomComplet(l) || l.raisonSociale || 'Propriétaire', adresse: l.adresse || '', email: l.email || '' }); return; }
+      ok = true; raison = morale ? 'Personne morale (' + (l.raisonSociale || 'société') + ')' : 'Accord noté le ' + new Date(l.consentEmail.le).toLocaleDateString('fr-FR'); debut = l.cree;
+    } else return;
+    if (!ok) return;
+    if (l.desinscritLe || l.emailInvalide || !l.email || !validerEmail(l.email).ok) { exclus++; return; }
+    if ((db.fileRelances || []).some((x) => x.leadId === l.id && x.segment === segment && x.statut === 'attente')) return;
+    const r = (l.relances || {})[segment] || { n: 0 };
+    // Une réponse après la dernière relance (connexion, message, candidature) arrête la série.
+    if (r.n >= 3 || (r.derniere && segment !== 'candidats' && dernierEchange(db, l) > r.derniere && segment !== 'proprietaires') || (segment === 'inactifs' && r.derniere && (l.derniereConnexion || '') > r.derniere)) { exclus++; return; }
+    if (r.n > 0 && joursDepuis(r.derniere) < DELAIS_RELANCE[r.n]) return;
+    eligibles.push({ leadId: l.id, nom: (l.natureLead === 'sci' || l.natureLead === 'societe') && l.raisonSociale ? l.raisonSociale : (nomComplet(l) || l.raisonSociale || l.email), prenom: l.prenom || '', email: l.email, etape: r.n + 1, raison: raison, depuis: debut });
+  });
+  return { eligibles: eligibles, courrier: courrier, exclus: exclus };
+}
+function modeleRelance(segment, etape) {
+  const M = {
+    candidats: [
+      ['Votre candidature Seecret : un dernier pas', 'Bonjour {prenom},\n\nMerci encore pour votre candidature au club Seecret. Pour que nous puissions l’étudier, il nous manque {manquants}.\n\nIl vous suffit de répondre à cet email avec ces documents : nous nous occupons du reste.\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Votre dossier Seecret', 'Bonjour {prenom},\n\nVotre candidature est presque complète : il nous manque {manquants}. Répondez simplement à cet email avec ces documents, et nous finalisons l’étude de votre dossier.\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Nous gardons votre place', 'Bonjour {prenom},\n\nVotre candidature au club Seecret reste ouverte. Dès réception de {manquants}, nous l’étudions sous 48 h.\n\nSi votre projet a changé, dites-le-nous simplement en répondant à ce message.\n\nBien à vous,\n{agent}\nSeecret']
+    ],
+    inactifs: [
+      ['Du nouveau dans votre cercle Seecret', 'Bonjour {prenom},\n\nDe nouveaux biens sont arrivés dans le club depuis votre dernière visite. Certains correspondent peut-être à ce que vous cherchez.\n\nVotre espace : {lien}\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Votre recherche est toujours d’actualité ?', 'Bonjour {prenom},\n\nPour vous proposer les bons biens, nous aimerions savoir où en est votre projet. Vous pouvez mettre à jour vos critères en deux minutes dans votre espace : {lien}\n\nBien à vous,\n{agent}\nSeecret'],
+      ['On garde le contact', 'Bonjour {prenom},\n\nVotre accès au club Seecret reste ouvert. Les biens y sont présentés en avant-première, avant toute diffusion : {lien}\n\nSi votre projet est en pause, répondez simplement à cet email, nous en prendrons note.\n\nBien à vous,\n{agent}\nSeecret']
+    ],
+    anciens: [
+      ['Votre projet immobilier est-il toujours d’actualité ?', 'Bonjour {prenom},\n\nNous avions échangé il y a quelque temps au sujet de votre projet immobilier. Est-il toujours d’actualité ?\n\nSeecret présente désormais des biens en avant-première, visibles nulle part ailleurs. Si cela vous intéresse : {oui}\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Toujours à la recherche ?', 'Bonjour {prenom},\n\nUn mot rapide : si votre projet immobilier est toujours en cours, le club Seecret pourrait vous faire gagner du temps. Pour en savoir plus : {oui}\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Dernier message de notre part', 'Bonjour {prenom},\n\nC’est notre dernier message à ce sujet. Si votre projet reprend un jour, l’adhésion au club Seecret reste ouverte : {oui}\n\nBien à vous,\n{agent}\nSeecret']
+    ],
+    proprietaires: [
+      ['Vendre votre bien en toute discrétion', 'Bonjour {prenom},\n\nSeecret présente des biens d’exception à un cercle d’acquéreurs vérifiés, sans annonce publique. Si vous envisagez de vendre, même à terme, nous serions ravis d’en parler : {oui}\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Des acquéreurs recherchent dans votre secteur', 'Bonjour {prenom},\n\nPlusieurs membres du club Seecret recherchent dans votre secteur. Si une vente discrète vous intéresse, présentez votre bien ici : {oui}\n\nBien à vous,\n{agent}\nSeecret'],
+      ['Notre dernier message', 'Bonjour {prenom},\n\nC’est notre dernier message à ce sujet. Si un jour vous souhaitez vendre en toute discrétion, nous restons à votre disposition : {oui}\n\nBien à vous,\n{agent}\nSeecret']
+    ]
+  };
+  const m = (M[segment] || [])[Math.max(0, Math.min(2, etape - 1))] || ['', ''];
+  return { sujet: m[0], texte: m[1] };
+}
+function remplirRelance(texte, db, l, origine, segment) {
+  const agent = agentDuMembre(db, l).nom || DEFAULT_AGENT_NOM;
+  const oui = origine + '/relance/oui/' + jetonDesinscription(l) + '?s=' + segment;
+  return String(texte || '')
+    .replace(/\{prenom\}/g, l.prenom || (l.raisonSociale ? 'Madame, Monsieur' : ''))
+    .replace(/\{manquants\}/g, piecesManquantes(l).join(', ') || 'quelques documents')
+    .replace(/\{lien\}/g, origine + '/espace.html')
+    .replace(/\{oui\}/g, oui)
+    .replace(/\{agent\}/g, agent)
+    .replace(/Bonjour ,/g, 'Bonjour,');
+}
+function emailRelanceHtml(texte, desinscription) {
+  const corps = escHtml(texte).replace(/(https?:\/\/[^\s<]+)/g, (u) => '<a href="' + u + '" style="color:#141210">' + (/\/relance\/oui\//.test(u) ? 'Je suis intéressé(e)' : /espace\.html/.test(u) ? 'Ouvrir mon espace' : u) + '</a>').replace(/\n/g, '<br>');
+  return emailTexteLibreHtml(corps + '<br><br><span style="font-size:12px;color:#9a948c">Vous ne souhaitez plus recevoir nos messages ? <a href="' + escHtml(desinscription) + '" style="color:#9a948c">Se désinscrire</a></span>');
+}
+
+// ---- Délivrabilité des relances : file d'attente, montée en charge, santé ----
+// Inspiré des outils d'automatisation (lemlist, Instantly…) : rien ne part d'un
+// bloc. Les emails sont envoyés un par un, espacés, aux heures de bureau, avec
+// un plafond quotidien qui monte progressivement (« chauffe » du domaine), une
+// vérification du domaine du destinataire (MX), la désinscription en un clic
+// (RFC 8058), le suivi des rebonds et plaintes (webhook Resend) et une pause
+// automatique si les seuils de Gmail / Yahoo sont menacés.
+const dnsP = require('dns').promises;
+const RELANCES_MAX_JOUR = Math.max(5, Number(process.env.RELANCES_MAX_JOUR || 120));
+const RELANCE_FROM_EMAIL = String(process.env.RELANCE_FROM_EMAIL || '').trim(); // ex. gabriel@relances.seecret.fr
+function heureParis() {
+  const p = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const v = {}; p.forEach((x) => { v[x.type] = x.value; });
+  return { jour: v.year + '-' + v.month + '-' + v.day, semaine: v.weekday, h: Number(v.hour), m: Number(v.minute) };
+}
+function dansFenetreEnvoi() { const t = heureParis(); const ouvre = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.'].indexOf(t.semaine) > -1; const min = t.h * 60 + t.m; return ouvre && min >= 9 * 60 && min < 19 * 60; }
+function etatEnvoi(db) { db.envoiRelances = (db.envoiRelances && typeof db.envoiRelances === 'object') ? db.envoiRelances : { debut: null, parJour: {}, pause: null, prochain: 0 }; db.envoiRelances.parJour = db.envoiRelances.parJour || {}; return db.envoiRelances; }
+function quotaDuJour(e) {
+  if (!e.debut) return Math.min(RELANCES_MAX_JOUR, 15);
+  const jours = Math.max(0, Math.floor((Date.now() - Date.parse(e.debut)) / 864e5));
+  return Math.min(RELANCES_MAX_JOUR, Math.round(15 * Math.pow(1.3, jours)));
+}
+// Santé des 30 derniers jours, d'après la file (rebonds et plaintes remontés par Resend).
+function santeRelances(db) {
+  const depuis = new Date(Date.now() - 30 * 864e5).toISOString();
+  const env = (db.fileRelances || []).filter((x) => x.envoyeLe && x.envoyeLe >= depuis && x.statut !== 'echec');
+  const rebonds = env.filter((x) => x.rebond).length; const plaintes = env.filter((x) => x.plainte).length;
+  return { envoyes: env.length, rebonds: rebonds, plaintes: plaintes, tauxRebond: env.length ? rebonds / env.length : 0, tauxPlainte: env.length ? plaintes / env.length : 0 };
+}
+function verifierSeuils(db) {
+  const s = santeRelances(db); const e = etatEnvoi(db);
+  if (e.pause) return;
+  if (s.plaintes && s.tauxPlainte > 0.001) e.pause = { le: nowISO(), raison: 'Plainte pour spam (' + s.plaintes + ' sur ' + s.envoyes + ' envois) : relisez le message et le public avant de reprendre.' };
+  else if (s.envoyes >= 20 && s.tauxRebond > 0.04) e.pause = { le: nowISO(), raison: 'Trop d’adresses en erreur (' + Math.round(s.tauxRebond * 100) + ' %) : la liste doit être nettoyée avant de reprendre.' };
+}
+const CACHE_MX = new Map();
+async function domaineRecoitEmails(email) {
+  const dom = String(email || '').split('@')[1] || ''; if (!dom) return false;
+  if (CACHE_MX.has(dom)) return CACHE_MX.get(dom);
+  let ok = true;
+  try { const mx = await dnsP.resolveMx(dom); ok = Array.isArray(mx) && mx.length > 0; } catch (e) { ok = !/ENOTFOUND|ENODATA/.test(e.code || ''); }
+  if (!ok) {
+    // Contre-épreuve : si même gmail.com est introuvable, c'est le DNS du serveur
+    // qui est en panne, pas l'adresse. On ne conclut rien (et on ne garde rien).
+    try { await dnsP.resolveMx('gmail.com'); } catch (e) { return true; }
+  }
+  CACHE_MX.set(dom, ok); return ok;
+}
+let ENVOI_EN_COURS = false;
+async function envoyerUneRelance() {
+  if (ENVOI_EN_COURS || !mailer) return;
+  ENVOI_EN_COURS = true;
+  try {
+    const db = readDb(); const e = etatEnvoi(db);
+    const item = (db.fileRelances || []).find((x) => x.statut === 'attente');
+    if (!item || e.pause || !dansFenetreEnvoi() || Date.now() < (e.prochain || 0)) return;
+    const jour = heureParis().jour;
+    if ((e.parJour[jour] || 0) >= quotaDuJour(e)) return;
+    const l = db.leads.find((x) => x.id === item.leadId);
+    const annule = (raison) => { item.statut = 'annule'; item.raison = raison; writeDb(db); };
+    if (!l || l.desinscritLe || l.emailInvalide || l.archive) return annule(!l ? 'contact introuvable' : l.desinscritLe ? 'désinscrit' : l.emailInvalide ? 'adresse invalide' : 'archivé');
+    // Une seule relance par personne et par jour, toutes séries confondues.
+    if ((db.fileRelances || []).some((x) => x.leadId === l.id && x.envoyeLe && x.envoyeLe.slice(0, 10) === new Date().toISOString().slice(0, 10) && x !== item)) { item.reporte = (item.reporte || 0) + 1; writeDb(db); return; }
+    if (!(await domaineRecoitEmails(l.email))) { l.emailInvalide = { le: nowISO(), raison: 'domaine sans messagerie' }; return annule('domaine sans messagerie'); }
+    const origine = SITE_OFFICIEL; const desinscription = origine + '/desinscription/' + jetonDesinscription(l);
+    try {
+      const r = await mailer.sendMail({
+        from: '"' + String(item.par || 'Seecret').replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', expediteur: RELANCE_FROM_EMAIL || undefined,
+        to: l.email, replyTo: CONTACT_EMAIL, subject: remplirRelance(item.sujet, db, l, origine, item.segment),
+        html: emailRelanceHtml(remplirRelance(item.texte, db, l, origine, item.segment), desinscription),
+        headers: { 'List-Unsubscribe': '<' + desinscription + '>, <mailto:' + CONTACT_EMAIL + '?subject=D%C3%A9sinscription>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        tags: [{ name: 'campagne', value: item.campagneId }]
+      });
+      item.statut = 'envoye'; item.envoyeLe = nowISO(); item.resendId = (r && r.id) || '';
+      l.relances = l.relances || {}; const rr = l.relances[item.segment] || { n: 0 };
+      l.relances[item.segment] = { n: rr.n + 1, derniere: nowISO(), premiere: rr.premiere || nowISO() };
+      logActivite(db, { leadId: l.id, type: 'relance_email', auteur: item.par || 'Seecret' });
+      if (!e.debut) e.debut = nowISO();
+      e.parJour[jour] = (e.parJour[jour] || 0) + 1;
+      Object.keys(e.parJour).forEach((k) => { if (k < new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10)) delete e.parJour[k]; });
+    } catch (err) {
+      item.essais = (item.essais || 0) + 1;
+      if (item.essais >= 3 || /4\d\d/.test(err.message)) { item.statut = 'echec'; item.raison = String(err.message).slice(0, 160); }
+    }
+    // Prochain envoi dans 45 s à 2 min (rythme humain, jamais en rafale).
+    e.prochain = Date.now() + (45 + Math.floor(Math.random() * 75)) * 1000;
+    writeDb(db);
+  } catch (err) { console.error('[relances]', err.message); }
+  finally { ENVOI_EN_COURS = false; }
+}
+setInterval(() => { envoyerUneRelance().catch(() => {}); }, 15000);
+
+// Rebonds et plaintes renvoyés par Resend (webhook signé, Svix).
+function signatureSvixValide(req) {
+  const secret = String(process.env.RESEND_WEBHOOK_SECRET || '');
+  if (!secret || !req.corpsBrut) return false;
+  const id = req.get('svix-id'); const ts = req.get('svix-timestamp'); const sigs = String(req.get('svix-signature') || '');
+  if (!id || !ts || Math.abs(Date.now() / 1000 - Number(ts)) > 600) return false;
+  const cle = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
+  const attendu = crypto.createHmac('sha256', cle).update(id + '.' + ts + '.' + req.corpsBrut).digest('base64');
+  return sigs.split(' ').some((s) => { const v = s.split(',')[1] || ''; return v.length === attendu.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(attendu)); });
+}
+app.post('/api/webhooks/resend', (req, res) => {
+  if (!signatureSvixValide(req)) return res.status(401).json({ error: 'signature invalide' });
+  const ev = req.body || {}; const data = ev.data || {};
+  const emails = [].concat(data.to || []).map((x) => String(x).toLowerCase());
+  const db = readDb();
+  const leads = db.leads.filter((l) => emails.indexOf(String(l.email || '').toLowerCase()) > -1);
+  const ids = leads.map((l) => l.id);
+  const item = (db.fileRelances || []).find((x) => x.resendId && x.resendId === data.email_id) ||
+    (db.fileRelances || []).filter((x) => x.envoyeLe && ids.indexOf(x.leadId) > -1).sort((a, b) => String(b.envoyeLe).localeCompare(String(a.envoyeLe)))[0];
+  if (ev.type === 'email.bounced') {
+    if (item) item.rebond = true;
+    leads.forEach((l) => { l.emailInvalide = { le: nowISO(), raison: 'rebond' }; });
+  } else if (ev.type === 'email.complained') {
+    if (item) item.plainte = true;
+    leads.forEach((l) => { l.desinscritLe = l.desinscritLe || nowISO(); l.plainteSpamLe = nowISO(); logActivite(db, { leadId: l.id, type: 'plainte_spam', auteur: 'Messagerie' }); });
+  }
+  verifierSeuils(db); writeDb(db);
+  res.json({ ok: true });
+});
+
+// Contrôle du domaine d'envoi (SPF, DKIM Resend, DMARC), lu dans le DNS.
+let DNS_ENVOI = { at: 0, res: null };
+async function controleDomaineEnvoi() {
+  if (DNS_ENVOI.res && Date.now() - DNS_ENVOI.at < 3600 * 1000) return DNS_ENVOI.res;
+  const adresse = RELANCE_FROM_EMAIL || RESEND_FROM_EMAIL; const dom = adresse.split('@')[1] || '';
+  const txt = async (n) => { try { return (await dnsP.resolveTxt(n)).map((x) => x.join('')); } catch (e) { return []; } };
+  const [racine, dmarc, dkim] = await Promise.all([txt(dom), txt('_dmarc.' + dom), txt('resend._domainkey.' + dom)]);
+  const spfRacine = racine.find((x) => /^v=spf1/i.test(x)) || '';
+  const spfEnvoi = (await txt('send.' + dom)).find((x) => /^v=spf1/i.test(x)) || '';
+  const d = dmarc.find((x) => /^v=DMARC1/i.test(x)) || '';
+  const res = { domaine: dom, adresse: adresse, spf: !!(spfEnvoi || spfRacine), dkim: dkim.some((x) => /p=/.test(x)), dmarc: !!d, dmarcPolitique: (/p=(\w+)/i.exec(d) || [])[1] || '' };
+  DNS_ENVOI = { at: Date.now(), res: res };
+  return res;
+}
+
+app.get('/api/relances', requireAdmin, async (req, res) => {
+  const db = readDb();
+  const segments = Object.keys(SEGMENTS_RELANCE).map((k) => { const p = publicRelance(db, k); return { id: k, libelle: SEGMENTS_RELANCE[k], eligibles: p.eligibles, courrier: p.courrier, exclus: p.exclus, modeles: [1, 2, 3].map((e) => modeleRelance(k, e)) }; });
+  const e = etatEnvoi(db); const file = db.fileRelances || [];
+  const parCamp = (id, st) => file.filter((x) => x.campagneId === id && x.statut === st).length;
+  res.json({ ok: true, segments: segments,
+    envoi: { quota: quotaDuJour(e), envoyesAujourdhui: e.parJour[heureParis().jour] || 0, enAttente: file.filter((x) => x.statut === 'attente').length, prochain: e.prochain || 0, fenetreOuverte: dansFenetreEnvoi(), pause: e.pause || null, maxJour: RELANCES_MAX_JOUR, expediteur: RELANCE_FROM_EMAIL || RESEND_FROM_EMAIL, webhook: !!process.env.RESEND_WEBHOOK_SECRET },
+    sante: santeRelances(db), domaine: await controleDomaineEnvoi().catch(() => null),
+    campagnes: (db.campagnes || []).slice(-30).reverse().map((c) => ({ id: c.id, segment: c.segment, etape: c.etape, sujet: c.sujet, envoyeLe: c.envoyeLe, par: c.par, total: (c.leadIds || []).length, envoyes: parCamp(c.id, 'envoye'), attente: parCamp(c.id, 'attente'), annules: parCamp(c.id, 'annule') + parCamp(c.id, 'echec') })) });
+});
+app.post('/api/relances/pause', requireAdmin, (req, res) => {
+  const db = readDb(); const e = etatEnvoi(db);
+  e.pause = req.body && req.body.reprendre ? null : { le: nowISO(), raison: 'Mise en pause par ' + nomComplet(req.lead) + '.' };
+  writeDb(db); res.json({ ok: true, pause: e.pause });
+});
+app.post('/api/relances/file/annuler', requireAdmin, (req, res) => {
+  const db = readDb(); let n = 0; const camp = String((req.body && req.body.campagneId) || '');
+  (db.fileRelances || []).forEach((x) => { if (x.statut === 'attente' && (!camp || x.campagneId === camp)) { x.statut = 'annule'; x.raison = 'annulé par l’agence'; n++; } });
+  writeDb(db); res.json({ ok: true, annules: n });
+});
+app.post('/api/relances/envoyer', requireAdmin, async (req, res) => {
+  const db = readDb(); const body = req.body || {};
+  const segment = SEGMENTS_RELANCE[body.segment] ? body.segment : ''; const etape = Number(body.etape) || 1;
+  if (!segment) return res.status(400).json({ error: 'Public inconnu.' });
+  if (!mailer) return res.status(503).json({ error: 'Envoi d’email non configuré.' });
+  if (etatEnvoi(db).pause) return res.status(409).json({ error: 'Les envois sont en pause : ' + etatEnvoi(db).pause.raison });
+  const sujet = String(body.sujet || '').trim().slice(0, 160); const texte = String(body.texte || '').trim().slice(0, 6000);
+  if (!sujet || texte.length < 20) return res.status(400).json({ error: 'Objet ou message vide.' });
+  const voulus = Array.isArray(body.leadIds) ? body.leadIds.map(String) : [];
+  // Revérification au moment d'envoyer : seuls les éligibles de cette étape partent.
+  const cibles = publicRelance(db, segment).eligibles.filter((e) => e.etape === etape && voulus.indexOf(e.leadId) > -1);
+  if (!cibles.length) return res.status(400).json({ error: 'Personne à relancer pour cette étape.' });
+  const auteur = nomComplet(req.lead) || DEFAULT_AGENT_NOM;
+  const camp = { id: uid('cmp'), segment: segment, etape: etape, sujet: sujet, texte: texte, envoyeLe: nowISO(), par: auteur, leadIds: cibles.map((c) => c.leadId), destinataires: [] };
+  db.campagnes = Array.isArray(db.campagnes) ? db.campagnes : []; db.campagnes.push(camp);
+  db.fileRelances = Array.isArray(db.fileRelances) ? db.fileRelances : [];
+  cibles.forEach((c) => db.fileRelances.push({ id: uid('fr'), campagneId: camp.id, leadId: c.leadId, segment: segment, etape: etape, sujet: sujet, texte: texte, par: auteur, statut: 'attente', cree: nowISO() }));
+  // On ne garde que les 5000 dernières lignes de file.
+  if (db.fileRelances.length > 5000) db.fileRelances = db.fileRelances.slice(-5000);
+  const e = etatEnvoi(db); writeDb(db);
+  const restant = Math.max(0, quotaDuJour(e) - (e.parJour[heureParis().jour] || 0));
+  res.json({ ok: true, enFile: cibles.length, aujourdhui: Math.min(restant, cibles.length), quota: quotaDuJour(e), pause: e.pause || null, fenetreOuverte: dansFenetreEnvoi() });
+});
+app.post('/api/leads/:id/consentement', requireAdmin, (req, res) => {
+  const db = readDb(); const l = db.leads.find((x) => x.id === req.params.id);
+  if (!l) return res.status(404).json({ error: 'Lead introuvable' });
+  l.consentEmail = req.body && req.body.accord === false ? null : { le: nowISO(), par: nomComplet(req.lead), note: String((req.body && req.body.note) || '').slice(0, 200) };
+  logActivite(db, { leadId: l.id, type: l.consentEmail ? 'consentement_email' : 'consentement_retire', auteur: nomComplet(req.lead) });
+  writeDb(db); res.json({ ok: true, consentEmail: l.consentEmail });
+});
+// Désinscription (sans compte) et « je suis intéressé(e) ».
+function leadParJetonDesinscription(db, j) { return db.leads.find((l) => l.jetonDesinscription && l.jetonDesinscription === String(j || '')); }
+app.get('/desinscription/:jeton', (req, res) => {
+  const db = readDb(); const l = leadParJetonDesinscription(db, req.params.jeton);
+  res.set('Cache-Control', 'no-store');
+  if (!l) return res.status(404).send(pageChoixVisite('Lien expiré', '<h1>Ce lien n’est plus valable</h1><p>Écrivez-nous à contact@seecret.fr.</p>'));
+  if (l.desinscritLe) return res.send(pageChoixVisite('Désinscription', '<h1>C’est fait</h1><p>Vous ne recevrez plus nos messages.</p>'));
+  res.send(pageChoixVisite('Désinscription', '<h1>Ne plus recevoir nos messages ?</h1><p>Vous ne recevrez plus d’emails de relance de Seecret.</p><form method="post" action="/desinscription/' + encodeURIComponent(req.params.jeton) + '"><button type="submit">Me désinscrire</button></form>'));
+});
+app.post('/desinscription/:jeton', express.urlencoded({ extended: false, limit: '4kb' }), (req, res) => {
+  const db = readDb(); const l = leadParJetonDesinscription(db, req.params.jeton);
+  if (l && !l.desinscritLe) { l.desinscritLe = nowISO(); logActivite(db, { leadId: l.id, type: 'desinscription', auteur: nomComplet(l) || 'Contact' }); writeDb(db); }
+  // Réponse directe (200) : la désinscription « en un clic » de Gmail / Yahoo (RFC 8058) poste ici.
+  res.set('Cache-Control', 'no-store');
+  res.status(l ? 200 : 404).send(pageChoixVisite('Désinscription', l ? '<h1>C’est fait</h1><p>Vous ne recevrez plus nos messages.</p>' : '<h1>Ce lien n’est plus valable</h1><p>Écrivez-nous à contact@seecret.fr.</p>'));
+});
+app.get('/relance/oui/:jeton', (req, res) => {
+  const db = readDb(); const l = leadParJetonDesinscription(db, req.params.jeton);
+  if (l) {
+    const s = String(req.query.s || '');
+    logActivite(db, { leadId: l.id, type: 'relance_interesse', auteur: nomComplet(l) || 'Contact' });
+    if (!(db.tasks || []).some((t) => t.leadId === l.id && t.sousType === 'relance_oui' && t.statut === 'en_attente')) {
+      db.tasks.push({ id: uid('t'), type: 'demande', sousType: 'relance_oui', titre: (nomComplet(l) || 'Un contact') + ' est intéressé(e) suite à la relance (' + (SEGMENTS_RELANCE[s] || 'relance') + ') : à rappeler', leadId: l.id, email: l.email || '', nom: nomComplet(l), statut: 'en_attente', cree: nowISO(), traiteeAt: null });
+    }
+    writeDb(db);
+  }
+  res.redirect(302, '/candidature.html');
 });
 
 // ---- Planning : rendez-vous de l'agence et synchronisation iPhone (iCloud) ----
