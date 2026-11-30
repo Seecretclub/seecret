@@ -844,3 +844,13 @@ body.se-maps-open { overflow: hidden; }
 .pl-j.auj:not(.on) b { text-decoration: underline; text-underline-offset: 3px; }
 .pl-liste { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; } .pl-liste .pl-ev { padding: 10px 12px; font-size: 13.5px; } .pl-liste .pl-ev b { font-size: 14px; }
 @media (max-width: 760px) { .pl-semaine { display: none; } .pl-jourvue { display: block; } .pl-legende { margin-left: 0; width: 100%; } }
+
+/* Offres regroupées par bien */
+.of-bien { margin-bottom: 16px; }
+.of-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 0; border-top: 1px solid var(--color-stroke-faint, #eeebe6); }
+.of-qui { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.of-qui a { color: inherit; font-weight: 500; }
+.of-montant { flex: 1 1 200px; min-width: 0; }
+.of-actions { display: flex; gap: 8px; margin-left: auto; }
+.of-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.of-confirm span { flex: 1 1 220px; }
