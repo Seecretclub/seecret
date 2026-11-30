@@ -1851,6 +1851,7 @@
       ascenseur: !!b.ascenseur, exterieur: b.exterieur || '', surfaceExterieur: b.surfaceExterieur || 0,
       delai: b.delai || '', dejaEnVente: b.dejaEnVente || '', motif: b.motif || '', mandatAilleurs: typeof b.mandat === 'string' ? b.mandat : '',
       prixSouhaite: b.prixSouhaite || 0, estimation: b.estimation || null, codePostal: b.codePostal || '',
+      mandatVente: b.mandatVente || null, compromis: b.compromis || null,
       statut: b.statut || 'brouillon', etapeProposition: b.etapeProposition || '', proprietaireId: lead ? lead.id : null,
       photos: b.photos || [], description: b.description || '',
       coupDeCoeur: b.coupDeCoeur || '', editorial: b.editorial || null, video: b.video || null, videoVerticale: b.videoVerticale || null, visite: b.visite || null, panoramas: b.panoramas || [], venduParAgence: b.venduParAgence === true ? true : (b.venduParAgence === false ? false : null),
@@ -2063,6 +2064,33 @@
   }
   const JOURNEE_SECTIONS = [[1, 'À faire tout de suite'], [2, 'Aujourd’hui'], [3, 'Relances'], [4, 'Opportunités'], [5, 'Cette semaine']];
   const JOURNEE_CATS = { visite: ['Visites', 'calendar'], demande: ['Demandes', 'inbox'], modif: ['Modifications', 'building'], tache: ['Tâches', 'check'], relance: ['Relances', 'chat'], match: ['Matchs', 'tag'] };
+  // ---- Alertes de pilotage : mandats à échéance, acquéreurs inactifs, prêts ----
+  let ALERTES = null; let ALERTES_AT = 0; let ALERTES_CHARGE = false;
+  async function chargerAlertes() {
+    if (ALERTES_CHARGE || (ALERTES && Date.now() - ALERTES_AT < 120000)) return;
+    ALERTES_CHARGE = true;
+    try { const r = await fetch('/api/alertes'); if (r.ok) { ALERTES = await r.json(); ALERTES_AT = Date.now(); } } catch (e) { /* hors ligne */ }
+    ALERTES_CHARGE = false;
+    if (parseRoute().name === 'tableau' || !location.hash || location.hash === '#/') render();
+  }
+  function blocAlertes() {
+    chargerAlertes();
+    if (!ALERTES) return '';
+    const A = ALERTES; const ouvert = state.__alerte || '';
+    const lienLead = (id) => '#/client/srv-' + id; const lienBien = (id) => '#/bien/srv-b-' + id;
+    const tuiles = [
+      ['mandats', A.mandats.length, 'mandat' + (A.mandats.length > 1 ? 's' : '') + ' à échéance', 'sous 10 jours'],
+      ['inactifs', A.inactifs.length, 'acquéreur' + (A.inactifs.length > 1 ? 's' : '') + ' sans action', 'depuis 30 jours ou plus'],
+      ['compromis', A.compromis.length, 'compromis', 'sans accord de prêt']
+    ];
+    const liste = {
+      mandats: () => A.mandats.map((m) => '<a class="se-alerte-ligne" href="' + (m.type === 'vente' ? lienBien(m.bienId) : lienLead(m.leadId)) + '"><b>' + esc(m.nom) + '</b><span>' + (m.type === 'vente' ? 'Mandat de vente' : 'Mandat de recherche') + (m.numero ? ' n° ' + esc(m.numero) : '') + ' · ' + (m.fin < new Date().toISOString() ? 'échu le ' : 'échéance le ') + dFR(m.fin) + '</span></a>').join(''),
+      inactifs: () => A.inactifs.slice(0, 30).map((x) => '<a class="se-alerte-ligne" href="' + lienLead(x.leadId) + '"><b>' + esc(x.nom) + '</b><span>dernière action il y a ' + x.jours + ' jours' + (x.derniere ? ' (' + dCourt(x.derniere) + ')' : '') + '</span></a>').join('') + (A.inactifs.length > 30 ? '<p class="se-hint">… et ' + (A.inactifs.length - 30) + ' autres</p>' : ''),
+      compromis: () => A.compromis.map((c) => '<a class="se-alerte-ligne" href="' + lienBien(c.bienId) + '"><b>' + esc(c.nom) + '</b><span>' + (c.date ? 'compromis du ' + dFR(c.date) + ' · ' : '') + (c.pretLimite ? (c.joursRestants < 0 ? 'date limite du prêt dépassée (' + dFR(c.pretLimite) + ')' : 'prêt à obtenir avant le ' + dFR(c.pretLimite) + ' (J-' + c.joursRestants + ')') : 'date limite du prêt non renseignée') + '</span></a>').join('')
+    };
+    return '<div class="se-alertes">' + tuiles.map((t) => '<button type="button" class="se-alerte' + (t[1] ? ' active' : '') + (ouvert === t[0] ? ' ouverte' : '') + '" data-act="alerte-ouvrir" data-id="' + t[0] + '"' + (t[1] ? '' : ' disabled') + '><b>' + t[1] + '</b><span>' + t[2] + '</span><small>' + t[3] + '</small></button>').join('') + '</div>' +
+      (ouvert && liste[ouvert] ? '<div class="se-card se-alerte-liste">' + (liste[ouvert]() || '<p class="se-hint">Rien à signaler.</p>') + '</div>' : '');
+  }
   function viewTableau() {
     const items = journeeAgent();
     const filtre = state.filtres.journee || '';
@@ -2078,6 +2106,7 @@
     };
     return head('Bonjour ' + state.agent.prenom, dateJour.charAt(0).toUpperCase() + dateJour.slice(1),
         items.length ? (urgents ? urgents + ' chose' + (urgents > 1 ? 's' : '') + ' à faire tout de suite, ' : '') + items.length + ' au total, de la plus urgente à la moins urgente. Cliquez sur une ligne pour agir.' : 'Rien à traiter pour l’instant.', '') +
+      blocAlertes() +
       '<div class="se-journee-filtres">' +
         '<a href="#" data-act="filtre" data-id="journee:" class="' + (filtre ? '' : 'actif') + '">Tout <span>' + items.length + '</span></a>' +
         Object.keys(JOURNEE_CATS).map((k) => compte(k) ? '<a href="#" data-act="filtre" data-id="journee:' + k + '" class="' + (filtre === k ? 'actif' : '') + '">' + JOURNEE_CATS[k][0] + ' <span>' + compte(k) + '</span></a>' : '').join('') +
@@ -5851,6 +5880,8 @@
       kv('Extérieur', b.exterieur ? esc(b.exterieur) + (b.surfaceExterieur ? ' · ' + num(b.surfaceExterieur) + ' m²' : '') : v('')) +
       kv('Annexes', (b.annexes || []).length ? esc(b.annexes.join(', ')) : v('')) +
       kv('Charges annuelles', b.charges ? euro(b.charges) : v('')) + kv('Statut', badgeBien(b.statut)) +
+      (b.mandatVente && (b.mandatVente.type || b.mandatVente.fin) ? kv('Mandat de vente', esc(b.mandatVente.type || 'mandat') + (b.mandatVente.numero ? ' n° ' + esc(b.mandatVente.numero) : '') + (b.mandatVente.fin ? ' · échéance ' + dFR(b.mandatVente.fin) + (b.mandatVente.fin < new Date().toISOString().slice(0, 10) ? ' <span class="se-badge warn">échu</span>' : '') : '')) : '') +
+      (b.statut === 'sous-compromis' || (b.compromis && b.compromis.date) ? kv('Compromis', (b.compromis && b.compromis.date ? 'signé le ' + dFR(b.compromis.date) : 'date non renseignée') + (b.compromis && b.compromis.conditionPret === false ? ' · sans condition de prêt' : b.compromis && b.compromis.pretObtenu ? ' · <span class="se-badge open">prêt obtenu</span>' : ' · <span class="se-badge warn">prêt en attente</span>' + (b.compromis && b.compromis.pretLimite ? ' avant le ' + dFR(b.compromis.pretLimite) : ''))) : '') +
     '</div>' +
     ((b.delai || b.dejaEnVente || b.mandatAilleurs || b.motif || b.coupDeCoeur) ? '<div class="se-divider"></div><div class="se-hint" style="text-transform:uppercase;letter-spacing:.06em;font-size:11px">Son projet de vente</div><div class="se-kv" style="margin-top:8px">' +
       kv('Délai souhaité', v(esc(b.delai || ''))) + kv('Déjà en vente ailleurs', v(esc(b.dejaEnVente || ''))) + kv('Mandat en cours', v(esc(b.mandatAilleurs || ''))) + kv('Motif', v(esc(b.motif || ''))) +
@@ -7069,6 +7100,16 @@
           field('Mandat en cours', 'mandatAilleurs', v.mandatAilleurs || '', { type: 'select', options: ['', 'Non', 'Oui'].map((x) => ({ value: x, label: x || '—' })) }) +
           field('Motif de la vente', 'motif', v.motif || '') +
           field('Son coup de cœur', 'coupDeCoeur', v.coupDeCoeur || '', { full: true }) : '') +
+        (b && b.serveur ? '<div class="se-field full"><p class="se-hint" style="margin:6px 0 0;text-transform:uppercase;letter-spacing:.06em;font-size:11px">Mandat de vente Seecret</p></div>' +
+          field('Type de mandat', 'mvType', (v.mandatVente || {}).type || '', { type: 'select', options: [{ value: '', label: '—' }, { value: 'simple', label: 'Simple' }, { value: 'semi-exclusif', label: 'Semi-exclusif' }, { value: 'exclusif', label: 'Exclusif' }] }) +
+          field('N° de mandat', 'mvNumero', (v.mandatVente || {}).numero || '') +
+          field('Début', 'mvDebut', (v.mandatVente || {}).debut || '', { type: 'date' }) +
+          field('Échéance', 'mvFin', (v.mandatVente || {}).fin || '', { type: 'date' }) +
+          '<div class="se-field full"><p class="se-hint" style="margin:6px 0 0;text-transform:uppercase;letter-spacing:.06em;font-size:11px">Compromis (si signé)</p></div>' +
+          field('Date du compromis', 'cpDate', (v.compromis || {}).date || '', { type: 'date' }) +
+          field('Date limite d’obtention du prêt', 'cpPretLimite', (v.compromis || {}).pretLimite || '', { type: 'date' }) +
+          '<div class="se-field"><label>Condition de prêt</label><label class="se-row" style="gap:6px;margin-top:6px"><input type="checkbox" name="cpCondition" ' + ((v.compromis || {}).conditionPret === false ? '' : 'checked') + '/> Vente sous condition de prêt</label></div>' +
+          '<div class="se-field"><label>Prêt</label><label class="se-row" style="gap:6px;margin-top:6px"><input type="checkbox" name="cpObtenu" ' + ((v.compromis || {}).pretObtenu ? 'checked' : '') + '/> Accord de prêt obtenu</label></div>' : '') +
       '</div><div class="se-modal-foot">' + (b ? boutonArchiver('bien', b.id) : '') + '<button class="se-btn ghost" type="button" data-act="modal-close">Annuler</button><button class="se-btn" type="submit">' + (b ? 'Enregistrer' : 'Créer le bien') + '</button></div></form>';
   }
 
@@ -8127,6 +8168,7 @@
         R.note = ''; chargerRapport(sid, true);
       } catch (e) { toast('Erreur : ' + e.message, 'warn'); R.confirmer = false; render(); }
     },
+    'alerte-ouvrir': (el, id) => { state.__alerte = state.__alerte === id ? '' : id; render(); },
     'proposition-ajouter': (el, sid) => {
       const zone = el.closest('.se-row');
       const c = client(zone.querySelector('[data-proposer-client]').value);
@@ -9073,6 +9115,8 @@
         annexes: data.getAll('annexes').map(String),
         delai: String(data.get('delai') || ''), dejaEnVente: String(data.get('dejaEnVente') || ''), mandatAilleurs: String(data.get('mandatAilleurs') || ''),
         motif: String(data.get('motif') || ''), coupDeCoeur: String(data.get('coupDeCoeur') || ''),
+        mandatVente: data.get('mvType') !== null ? { type: String(data.get('mvType') || ''), numero: String(data.get('mvNumero') || ''), debut: String(data.get('mvDebut') || ''), fin: String(data.get('mvFin') || '') } : (existing ? existing.mandatVente || null : null),
+        compromis: data.get('cpDate') !== null ? { date: String(data.get('cpDate') || ''), pretLimite: String(data.get('cpPretLimite') || ''), conditionPret: data.get('cpCondition') === 'on', pretObtenu: data.get('cpObtenu') === 'on' } : (existing ? existing.compromis || null : null),
         prixSouhaite: data.get('prixSouhaite') !== null ? chiffres(data.get('prixSouhaite')) : (existing ? existing.prixSouhaite || 0 : 0),
         tauxHonoraires: String(data.get('tauxHonoraires') || '').trim() === '' ? null : Number(String(data.get('tauxHonoraires')).replace(',', '.')),
         statut: statutDepuis(data.get('statut'), data.get('phase')), proprietaireId: data.get('proprio') || null,
