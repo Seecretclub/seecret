@@ -214,7 +214,8 @@
       if (!isValidEmail()) return;
       submitButton.textContent = 'Ouverture de votre espace…';
       submitButton.disabled = true;
-      window.location.href = 'espace.html?email=' + encodeURIComponent(emailInput.value.trim());
+      try { sessionStorage.setItem('seecret.connexion.email', emailInput.value.trim()); } catch (e) { /* stockage indisponible */ }
+      window.location.href = 'espace.html';
     };
 
     if (submitButton) submitButton.addEventListener('click', ouvrirEspace);
