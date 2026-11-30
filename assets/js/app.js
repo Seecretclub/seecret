@@ -2019,6 +2019,28 @@ function edStat(label, value) {
   function authLogin() {
     const envoye = !!state.__codeEnvoye && !!state.__pendingEmail;
     const erreur = state.__authErreur ? '<p class="se-hint" style="margin-top:12px;color:var(--color-alert)">' + esc(state.__authErreur) + '</p>' : '';
+    const st = state.__statutEmail;
+    const mailB = '<b style="color:var(--color-ink,#141210);font-weight:600">' + esc(state.__pendingEmail || '') + '</b>';
+    const changer = '<button class="se-btn ghost block" type="button" data-act="auth-changer" style="margin-top:10px">Utiliser un autre email</button>';
+    if (!envoye && state.__pendingEmail && st === 'inconnu') {
+      return '<div class="se-auth"><div class="se-auth-card">' + authBrand() +
+        '<h1>Vous n’êtes pas encore membre</h1>' +
+        '<p class="se-muted">Aucun compte Seecret n’est associé à ' + mailB + '. L’accès se fait sur adhésion : gratuite, sans engagement, étudiée sous 48 h.</p>' +
+        '<button class="se-btn block" type="button" data-act="auth-adhesion" style="margin-top:16px">Demander mon adhésion</button>' + changer +
+        '</div></div>';
+    }
+    if (!envoye && state.__pendingEmail && st === 'en_attente') {
+      return '<div class="se-auth"><div class="se-auth-card">' + authBrand() +
+        '<h1>Votre candidature est à l’étude</h1>' +
+        '<p class="se-muted">Nous avons bien reçu la candidature de ' + mailB + '. Dès qu’elle est validée, vous recevez un email pour entrer dans Seecret.</p>' + changer +
+        '</div></div>';
+    }
+    if (!envoye && state.__pendingEmail && st === 'suspendu') {
+      return '<div class="se-auth"><div class="se-auth-card">' + authBrand() +
+        '<h1>Votre accès est suspendu</h1>' +
+        '<p class="se-muted">L’accès associé à ' + mailB + ' est suspendu. Écrivez-nous à contact@seecret.fr, nous revenons vers vous rapidement.</p>' + changer +
+        '</div></div>';
+    }
     if (!envoye) {
       return '<div class="se-auth"><div class="se-auth-card">' + authBrand() +
         '<h1>Votre espace</h1>' +
@@ -2034,7 +2056,7 @@ function edStat(label, value) {
     }
     return '<div class="se-auth"><div class="se-auth-card">' + authBrand() +
       '<h1>Vérifiez vos emails</h1>' +
-      '<p class="se-muted">Si votre candidature est validée, un code vient d’être envoyé à <b style="color:var(--color-ink,#141210);font-weight:600">' + esc(state.__pendingEmail) + '</b>.</p>' +
+      '<p class="se-muted">Un code vient d’être envoyé à <b style="color:var(--color-ink,#141210);font-weight:600">' + esc(state.__pendingEmail) + '</b>.</p>' +
       '<form data-form="auth-code">' +
         '<input type="hidden" name="email" value="' + esc(state.__pendingEmail) + '"/>' +
         '<div class="se-field" style="margin-top:6px"><label for="code">Code reçu par email</label>' +
@@ -2052,8 +2074,10 @@ function edStat(label, value) {
   async function authEnvoyerCode(email) {
     state.__envoiCode = true; state.__authErreur = ''; render();
     try {
-      await API.send('POST', '/api/auth/enroll', { email: email, turnstileToken: window.SeecretTurnstile ? await window.SeecretTurnstile.jeton() : '' });
-      state.__pendingEmail = email; state.__codeEnvoye = true;
+      const r = await API.send('POST', '/api/auth/enroll', { email: email, turnstileToken: window.SeecretTurnstile ? await window.SeecretTurnstile.jeton() : '' });
+      state.__pendingEmail = email;
+      state.__statutEmail = r.statut || 'membre';
+      state.__codeEnvoye = state.__statutEmail === 'membre';
     } catch (err) { state.__authErreur = err.message || 'Envoi impossible.'; }
     state.__envoiCode = false; render();
     setTimeout(() => { const c = document.getElementById('code'); if (c) c.focus(); }, 30);
@@ -2741,7 +2765,8 @@ function edStat(label, value) {
   /* ================================ actions ================================ */
 
   const actions = {
-    'auth-changer': () => { state.__codeEnvoye = false; state.__authErreur = ''; render(); setTimeout(() => { const i = document.getElementById('email'); if (i) i.focus(); }, 30); },
+    'auth-adhesion': () => { try { sessionStorage.setItem('seecret.adhesion.email', state.__pendingEmail || ''); } catch (e) { /* stockage indisponible */ } location.href = 'candidature.html'; },
+    'auth-changer': () => { state.__codeEnvoye = false; state.__statutEmail = ''; state.__authErreur = ''; render(); setTimeout(() => { const i = document.getElementById('email'); if (i) i.focus(); }, 30); },
     'auth-renvoyer': () => { if (state.__pendingEmail) authEnvoyerCode(state.__pendingEmail); },
     'send-code': async (el) => {
       const form = el.closest('form');

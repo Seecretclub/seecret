@@ -660,7 +660,7 @@
       budget: { apport: '', financement: '', courtier: false, bienAVendre: false },
       bien: { adresse: '', codePostal: '', ville: '', lat: null, lon: null, type: '', quartier: '', surface: '', pieces: '', chambres: '', sdb: '', etage: '', anneeConstruction: '', dpe: '', ges: '', etat: '', exterieur: '', surfaceExterieur: '', annexes: [], charges: '', description: '', coupDeCoeur: '', photos: [] },
       vente: { prix: '', delai: '', dejaEnVente: '', mandat: '', motif: '' },
-      vous: { nature: 'personne', raisonSociale: '', siren: '', representant: '', civilite: '', prenom: '', nom: '', email: '', tel: '', adresse: '', ville: '' },
+      vous: { nature: 'personne', raisonSociale: '', siren: '', representant: '', civilite: '', prenom: '', nom: '', email: (function () { try { const m = sessionStorage.getItem('seecret.adhesion.email') || ''; return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m) ? m : ''; } catch (e) { return ''; } })(), tel: '', adresse: '', ville: '' },
       verifs: { identite: '', financement: '', bien: '', consent: false }
     };
 

@@ -1213,8 +1213,20 @@ function emailValidationLegere(prenom, texte) {
 }
 
 // 1) L'admin valide le lead → le client reçoit un email avec un code et un lien.
+// Connexion : la réponse dit si l'email est membre (demande de Gabriel : proposer
+// directement l'adhésion). Pour éviter qu'on teste des adresses en masse, au plus
+// 10 essais par adresse IP et par quart d'heure.
+const ESSAIS_CONNEXION = new Map();
+function tropDEssaisConnexion(ip) {
+  const maintenant = Date.now(); const fen = 15 * 60 * 1000;
+  const liste = (ESSAIS_CONNEXION.get(ip) || []).filter((t) => maintenant - t < fen);
+  liste.push(maintenant); ESSAIS_CONNEXION.set(ip, liste);
+  if (ESSAIS_CONNEXION.size > 5000) ESSAIS_CONNEXION.clear();
+  return liste.length > 10;
+}
 app.post('/api/auth/enroll', async (req, res) => {
   if (!(await verifierTurnstile(req))) return res.status(403).json({ error: MSG_TURNSTILE });
+  if (tropDEssaisConnexion(clientIp(req))) return res.status(429).json({ error: 'Trop d’essais. Réessayez dans un quart d’heure.' });
   const email = String((req.body && req.body.email) || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) {
     return res.status(400).json({ error: 'Adresse email invalide' });
@@ -1245,7 +1257,8 @@ app.post('/api/auth/enroll', async (req, res) => {
       console.warn('[email] SMTP non configuré (EMAIL_USER / EMAIL_PASS) — aucun email envoyé pour ' + email + '.');
     }
   }
-  res.json({ ok: true, message: 'Si votre accès est validé, un email avec votre code vient de vous être envoyé.' });
+  const statut = !lead ? 'inconnu' : lead.statut === 'accepte' ? 'membre' : lead.statut === 'suspendu' ? 'suspendu' : lead.statut === 'refuse' ? 'inconnu' : 'en_attente';
+  res.json({ ok: true, statut: statut, message: statut === 'membre' ? 'Votre code vient de vous être envoyé.' : '' });
 });
 
 // 1b) Connexion par code à 6 chiffres (alternative au lien magique).
