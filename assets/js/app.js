@@ -269,7 +269,8 @@
   /* ============================== sélecteurs ============================== */
 
   const bien = (id) => state.biens.find((b) => b.id === id) || (state.monBien && state.monBien.id === id ? state.monBien : null);
-  const tousBiens = () => (state.monBien ? [state.monBien].concat(state.biens) : state.biens);
+  // Biens des autres membres seulement : le bien du membre n'apparaît que dans « Mon bien ».
+  const tousBiens = () => (state.biens || []).filter((b) => !b.mien && !(state.monBien && b.id === state.monBien.id));
   const maFiche = () => (state.monBien ? state.monBien : null);
 
   // Complétude de la fiche bien — chaque champ compte, 100 % débloque le marché.
