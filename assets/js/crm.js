@@ -1773,7 +1773,7 @@
         '</nav>' +
         '<div class="se-nav-label">Suivi</div>' +
         '<nav class="se-nav se-nav-more">' +
-          nav('visites', r.name, 'calendar', 'Visites') +
+          nav('visites', r.name, 'calendar', 'Planning') +
           nav('offres', r.name, 'tag', 'Propositions', offresNouvelles() || '') +
           nav('taches', r.name, 'check', 'Tâches', tachesOuvertes().length || '') +
           nav('verifications', r.name, 'check', 'Vérifications', verifEnAttente() || '') +
@@ -1807,7 +1807,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', visites: 'Visites', offres: 'Propositions → Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', visites: 'Planning', offres: 'Propositions → Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -6474,28 +6474,64 @@
 
   /* --------------------------------- visites ------------------------------ */
 
+  // Planning des visites : semaine en grille horaire (ordinateur), jour par
+  // jour (téléphone). Visites confirmées, horaires calés à confirmer, et
+  // créneaux encore en discussion (en clair). Un clic ouvre la visite.
+  const PL_H0 = 8, PL_H1 = 21, PL_PAS = 44; // de 8 h à 21 h, 44 px par heure
+  function lundiDe(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); const j = (x.getDay() + 6) % 7; x.setDate(x.getDate() - j); return x; }
+  function isoJour(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function evenementsPlanning() {
+    const ev = [];
+    (state.demandes || []).filter((d) => d.type === 'visite' && d.statut !== 'refusee').forEach((d) => {
+      const b = d.bienId ? bienParServeur(d.bienId) : null;
+      const base = { demande: d, titre: (b && b.titre) || 'Visite', qui: d.nom || '' };
+      if (d.rdv && d.rdv.date) ev.push(Object.assign({ jour: d.rdv.date, heure: d.rdv.heure, sorte: 'confirmee' }, base));
+      else if (d.statut === 'nouvelle' && d.accord) ev.push(Object.assign({ jour: d.accord.slice(0, 10), heure: d.accord.slice(11, 16), sorte: 'calee' }, base));
+      else if (d.statut === 'nouvelle') {
+        const props = (d.fil || []).filter((x) => x.creneaux && x.creneaux.length && (x.type === 'demande' || x.type === 'proposition' || x.type === 'envoi')).slice(-1)[0];
+        ((props && props.creneaux) || d.creneaux || []).forEach((c) => ev.push(Object.assign({ jour: c.slice(0, 10), heure: c.slice(11, 16), sorte: 'discussion' }, base)));
+      }
+    });
+    return ev.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
+  }
+  const PL_SORTE = { confirmee: 'Confirmée', calee: 'Horaires calés, à confirmer', discussion: 'Créneau en discussion' };
+  function carteEvenement(e, style) {
+    return '<a class="pl-ev pl-' + e.sorte + '" href="#/demande/' + esc(e.demande.id) + '"' + (style ? ' style="' + style + '"' : '') + ' title="' + esc(PL_SORTE[e.sorte] + ' · ' + e.titre) + '">' +
+      '<b>' + esc(e.heure.replace(':', ' h ')) + '</b><span>' + esc(e.titre) + '</span><small>' + esc(e.qui) + (e.sorte !== 'confirmee' ? ' · ' + (e.sorte === 'calee' ? 'à confirmer' : 'en discussion') : '') + '</small></a>';
+  }
   function viewVisites() {
-    const avenir = state.visites.filter((v) => v.statut === 'demandee' || v.statut === 'confirmee').sort((a, b) => a.date.localeCompare(b.date));
-    const passees = state.visites.filter((v) => v.statut === 'realisee' || v.statut === 'annulee');
-
-    const row = (v) => {
-      const b = bien(v.bienId);
-      const c = client(v.clientId);
-      return '<div class="se-list-item">' +
-        '<div style="flex:1;min-width:0"><div style="font-size:14px">' + esc(b ? b.titre : 'Bien') + '</div>' +
-        '<div class="se-hint">' + esc(nomClient(c)) + ' · ' + dCourt(v.date) + ' · ' + v.heure + (v.note ? ' · ' + esc(v.note) : '') + '</div></div>' +
-        '<span class="se-badge ' + (v.statut === 'confirmee' ? 'open' : v.statut === 'demandee' ? 'warn' : 'muted') + '">' +
-          ({ demandee: 'À confirmer', confirmee: 'Confirmée', realisee: 'Réalisée', annulee: 'Annulée' }[v.statut]) + '</span>' +
-        (v.statut === 'demandee' ? '<button class="se-btn sm" data-act="visite-confirmer" data-id="' + v.id + '">Confirmer</button>' : '') +
-        (v.statut !== 'annulee' && v.statut !== 'realisee' ? '<button class="se-btn ghost sm" data-act="visite-annuler" data-id="' + v.id + '">Annuler</button>' : '') +
-      '</div>';
-    };
-
-    return head('Agenda', 'Visites', 'Ce que Seecret organise pour vous.',
-      '<button class="se-btn" data-act="visites-nouvelle">' + ICONS.plus + ' Planifier</button>') +
-      '<div class="se-grid cols-2" style="align-items:start">' +
-        '<div class="se-card"><h3>À venir</h3>' + (avenir.length ? '<div class="se-list" style="margin-top:8px">' + avenir.map(row).join('') + '</div>' : '<p class="se-muted" style="margin-top:8px">Aucune visite programmée.</p>') + '</div>' +
-        '<div class="se-card"><h3>Historique</h3>' + (passees.length ? '<div class="se-list" style="margin-top:8px">' + passees.map(row).join('') + '</div>' : '<p class="se-muted" style="margin-top:8px">Rien encore.</p>') + '</div>' +
+    const debut = state.__plDebut ? new Date(state.__plDebut + 'T00:00:00') : lundiDe(new Date());
+    const jours = Array.from({ length: 7 }, (_, i) => { const d = new Date(debut); d.setDate(d.getDate() + i); return d; });
+    const auj = isoJour(new Date());
+    const jourSel = state.__plJour && jours.some((d) => isoJour(d) === state.__plJour) ? state.__plJour : (jours.some((d) => isoJour(d) === auj) ? auj : isoJour(jours[0]));
+    const tous = evenementsPlanning();
+    const deLaSemaine = tous.filter((e) => e.jour >= isoJour(jours[0]) && e.jour <= isoJour(jours[6]));
+    const JN = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
+    const titreSemaine = jours[0].toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' – ' + jours[6].toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const heures = Array.from({ length: PL_H1 - PL_H0 }, (_, i) => PL_H0 + i);
+    // Grille semaine (ordinateur)
+    const grille = '<div class="pl-grille"><div class="pl-tete"><span></span>' + jours.map((d, i) => '<span class="' + (isoJour(d) === auj ? 'auj' : '') + '">' + JN[i] + ' <b>' + d.getDate() + '</b></span>').join('') + '</div>' +
+      '<div class="pl-corps" style="height:' + ((PL_H1 - PL_H0) * PL_PAS) + 'px"><div class="pl-heures">' + heures.map((h) => '<span style="top:' + ((h - PL_H0) * PL_PAS) + 'px">' + h + ' h</span>').join('') + '</div>' +
+      jours.map((d) => {
+        const evs = deLaSemaine.filter((e) => e.jour === isoJour(d));
+        return '<div class="pl-col' + (isoJour(d) === auj ? ' auj' : '') + '">' + evs.map((e) => {
+          const [h, m] = e.heure.split(':').map(Number); const y = Math.max(0, Math.min((PL_H1 - PL_H0) * PL_PAS - 40, ((h - PL_H0) + m / 60) * PL_PAS));
+          return carteEvenement(e, 'top:' + y + 'px');
+        }).join('') + '</div>';
+      }).join('') + '</div></div>';
+    // Jour par jour (téléphone)
+    const bande = '<div class="pl-bande">' + jours.map((d, i) => { const k = isoJour(d); const n = deLaSemaine.filter((e) => e.jour === k).length; return '<button type="button" class="pl-j' + (k === jourSel ? ' on' : '') + (k === auj ? ' auj' : '') + '" data-act="planning-jour" data-id="' + k + '"><small>' + JN[i] + '</small><b>' + d.getDate() + '</b><i>' + (n ? n : '') + '</i></button>'; }).join('') + '</div>';
+    const duJour = deLaSemaine.filter((e) => e.jour === jourSel);
+    const liste = '<div class="pl-liste">' + (duJour.length ? duJour.map((e) => carteEvenement(e)).join('') : '<p class="se-muted">Aucune visite ce jour-là.</p>') + '</div>';
+    const aCaler = (state.demandes || []).filter((d) => d.type === 'visite' && d.statut === 'nouvelle' && !d.rdv);
+    const etatCalage = (d) => d.accord ? 'Horaires calés : ' + (d.accordLisible || '') + ' · à confirmer' : d.etape && d.etape.action === 'attente' ? 'En attente ' + (d.etape.partie === 'vendeur' ? 'du propriétaire' : 'de l’acquéreur') + ' depuis le ' + dFR(d.etape.envoyeLe) : 'Créneaux à envoyer ' + (d.etape && d.etape.partie === 'acheteur' ? 'à l’acquéreur' : 'au propriétaire');
+    return head('Suivi', 'Planning des visites', deLaSemaine.filter((e) => e.sorte === 'confirmee').length + ' visite(s) confirmée(s) cette semaine.') +
+      '<div class="se-card pad-sm pl-nav"><button class="se-btn ghost sm" data-act="planning-semaine" data-id="-1" aria-label="Semaine précédente">‹</button><b>' + esc(titreSemaine) + '</b><button class="se-btn ghost sm" data-act="planning-semaine" data-id="1" aria-label="Semaine suivante">›</button><button class="se-btn ghost sm" data-act="planning-semaine" data-id="0">Aujourd’hui</button>' +
+        '<span class="pl-legende"><i class="pl-confirmee"></i>Confirmée <i class="pl-calee"></i>À confirmer <i class="pl-discussion"></i>En discussion</span></div>' +
+      '<div class="se-card pl-semaine">' + grille + '</div>' +
+      '<div class="se-card pl-jourvue">' + bande + liste + '</div>' +
+      '<div class="se-card" style="margin-top:18px"><h3>Visites à caler (' + aCaler.length + ')</h3>' +
+        (aCaler.length ? '<div class="se-list" style="margin-top:8px">' + aCaler.map((d) => { const b = d.bienId ? bienParServeur(d.bienId) : null; return '<a class="se-list-item" href="#/demande/' + esc(d.id) + '" style="text-decoration:none;color:inherit"><div style="flex:1;min-width:0"><div style="font-size:14px">' + esc((b && b.titre) || 'Visite') + ' · ' + esc(d.nom || '') + '</div><div class="se-hint">' + esc(etatCalage(d)) + '</div></div><span class="se-hint">›</span></a>'; }).join('') + '</div>' : '<p class="se-muted" style="margin-top:8px">Aucune visite en cours de calage.</p>') +
       '</div>';
   }
 
@@ -7567,7 +7603,7 @@
       item('rapprochements', ICONS.tag, 'Rapprochements') +
       item('tracking', ICONS.search, 'Tracking') +
       groupe('Suivi') +
-      item('visites', ICONS.calendar, 'Visites') +
+      item('visites', ICONS.calendar, 'Planning') +
       item('offres', ICONS.tag, 'Offres', offresNouvelles()) +
       item('taches', ICONS.check, 'Tâches') +
       item('verifications', ICONS.check, 'Vérifications', verifEnAttente()) +
@@ -7782,6 +7818,13 @@
         await syncServeur(); render(); toast(canal === 'whatsapp' ? 'WhatsApp ouvert avec le message et les liens.' : 'Message envoyé.', 'ok');
       } catch (e) { if (fen) fen.close(); el.disabled = false; toast(e.message, 'warn'); }
     },
+    'planning-semaine': (el, id) => {
+      const n = Number(id); const base = state.__plDebut ? new Date(state.__plDebut + 'T00:00:00') : lundiDe(new Date());
+      if (n === 0) { state.__plDebut = isoJour(lundiDe(new Date())); state.__plJour = isoJour(new Date()); }
+      else { base.setDate(base.getDate() + 7 * n); state.__plDebut = isoJour(base); state.__plJour = isoJour(base); }
+      render();
+    },
+    'planning-jour': (el, id) => { state.__plJour = id; render(); },
     'refus-armer': (el, id) => { state.__refusArme = id; render(); },
     'refus-annuler': () => { state.__refusArme = ''; render(); },
     'refuser-adhesion': async (el, id) => { state.__refusArme = ''; el.disabled = true; await decisionDemande(id, 'refuser'); },
