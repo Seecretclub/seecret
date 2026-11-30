@@ -163,8 +163,8 @@
     vente_conclue: { label: 'Vente conclue', icon: 'check' },
     retour_silence: { label: 'Contacté, puis silence — à relancer', icon: 'chat' },
     visite_demandee: { label: 'Visite demandée par un acquéreur', icon: 'calendar' },
-    visite_proprio_prevenu: { label: 'Propriétaire prévenu d’une demande de visite', icon: 'calendar' },
-    visite_proprio_reponse: { label: 'Le propriétaire a répondu à la demande de visite', icon: 'calendar' },
+    visite_proprio_prevenu: { label: 'Créneaux de visite envoyés', icon: 'calendar' },
+    visite_reponse: { label: 'Réponse à une proposition de créneaux de visite', icon: 'calendar' },
     converti: { label: 'Converti en membre', icon: 'check' },
     lead_cree_assistant: { label: 'Lead créé par Célia', icon: 'chat' },
     lead_maj_assistant: { label: 'Lead mis à jour par Célia', icon: 'chat' },
@@ -1596,7 +1596,7 @@
           montant: d.montant || 0, offreId: d.offreId || null, bienId: d.bienId || null, leadId: d.leadId || d.clientId || null, bienAdresse: d.bienAdresse || '',
           creneaux: d.creneaux || [], creneauxLisibles: d.creneauxLisibles || [], note: d.note || '',
           mandat: d.mandat || null, visitePossible: d.visitePossible || null, rdv: d.rdv || null,
-          proprio: d.proprio || null, messageProprio: d.messageProprio || null, liensChoix: d.liensChoix || null, choixProprio: d.choixProprio || null
+          etape: d.etape || null, fil: d.fil || [], accord: d.accord || null, accordLisible: d.accordLisible || '', tour: d.tour || null
         };
         const existing = state.demandes.find((x) => x.id === id);
         if (existing) Object.assign(existing, fresh);
@@ -4600,34 +4600,51 @@
     return '<span class="se-badge warn">Mandat à signer</span>';
   }
 
-  // Visite demandée : message au propriétaire déjà rédigé (créneaux compris),
-  // que l'agent relit, modifie s'il veut, puis envoie par email ou WhatsApp.
-  // Ce que l'agent tape dans le message est gardé entre deux rafraîchissements.
+  // Calage d'une visite : le fil (propositions, envois, réponses) et l'étape
+  // suivante, message prêt (vendeur ou acheteur), envoyée par email ou WhatsApp.
   const BROUILLONS_PROPRIO = {};
   document.addEventListener('input', (e) => { const id = e.target && e.target.getAttribute && e.target.getAttribute('data-message-proprio'); if (id) BROUILLONS_PROPRIO[id] = e.target.value; });
+  const PARTIE_FR = { vendeur: 'Propriétaire', acheteur: 'Acquéreur', agent: 'Vous' };
+  function ligneFilVisite(x) {
+    const quand = x.lisibles && x.lisibles.length ? x.lisibles.join(', ') : '';
+    const txt = x.type === 'demande' ? 'demande une visite : ' + quand
+      : x.type === 'proposition' ? 'propose ' + quand
+      : x.type === 'choix' ? 'a choisi ' + quand
+      : x.type === 'envoi' ? 'créneaux envoyés ' + (x.partie === 'vendeur' ? 'au propriétaire' : 'à l’acquéreur') + ' par ' + (x.canal === 'whatsapp' ? 'WhatsApp' : 'email') + ' : ' + quand
+      : x.type === 'confirmation' ? 'visite confirmée le ' + quand : '';
+    return '<div class="se-fil-ligne de-' + esc(x.de) + '"><span class="se-fil-qui">' + esc(PARTIE_FR[x.de] || x.de) + '</span><div><div>' + esc(txt) + (x.note ? '<div class="se-hint">« ' + esc(x.note) + ' »</div>' : '') + '</div><time>' + dFR(x.at) + '</time></div></div>';
+  }
   function carteMessageProprio(d) {
-    const p = d.proprio; const mp = d.messageProprio || {};
-    if (!p) return '';
-    const tel = String(p.tel || '').replace(/\D/g, '').replace(/^0/, '33');
-    const envoye = mp.envoyeLe ? '<p class="se-hint" style="margin-top:8px;color:var(--color-ok)">Envoyé par email le ' + dFR(mp.envoyeLe) + (mp.par ? ' par ' + esc(mp.par) : '') + '.</p>' : '';
-    const cp = d.choixProprio || {};
-    const reponse = cp.choisi ? '<div class="se-note" style="margin-top:10px;background:var(--color-ok-soft,#e8f3ec)"><b>Le propriétaire a choisi : ' + esc(cp.choisiLisible) + '.</b> Le créneau est pré-rempli dans « Confirmer la visite ».</div>'
-      : cp.aucun ? '<div class="se-note" style="margin-top:10px;background:var(--color-alert-soft)"><b>' + ((cp.autresLisibles || []).length ? 'Le propriétaire propose d’autres créneaux : ' + esc(cp.autresLisibles.join(', ')) + '.' : 'Aucun créneau ne lui convient.') + '</b>' + (cp.note ? ' Son message : « ' + esc(cp.note) + ' »' : '') + ((cp.autresLisibles || []).length ? ' Le premier est pré-rempli dans « Confirmer la visite » : vérifiez avec l’acquéreur avant de confirmer.' : ' Proposez d’autres horaires à l’acquéreur.') + '</div>' : '';
-    return '<div class="se-card"><div class="se-card-head"><h3>Message au propriétaire</h3>' + (mp.envoyeLe ? '<span class="se-badge open">Envoyé</span>' : '<span class="se-badge warn">À envoyer</span>') + '</div>' +
-      '<p class="se-hint" style="margin-top:4px">' + esc(p.nom) + (p.email ? ' · ' + esc(p.email) : '') + (p.tel ? ' · ' + esc(p.tel) : '') + '</p>' +
-      reponse +
-      '<textarea class="se-textarea" data-message-proprio="' + esc(d.id) + '" style="min-height:190px;margin-top:10px">' + esc(BROUILLONS_PROPRIO[d.id] != null ? BROUILLONS_PROPRIO[d.id] : (mp.texte || '')) + '</textarea>' + envoye +
-      (d.liensChoix ? '<p class="se-hint" style="margin-top:6px">[CRÉNEAUX] devient un bouton par créneau (email) ou un lien par créneau (WhatsApp) : le propriétaire choisit d’un clic et vous êtes prévenu.</p>' : '') +
-      '<div class="se-row" style="gap:8px;margin-top:10px;flex-wrap:wrap">' +
-        (p.email ? '<button class="se-btn sm" data-act="proprio-envoyer" data-id="' + esc(d.id) + '">' + (mp.envoyeLe ? 'Renvoyer par email' : 'Envoyer par email') + '</button>' : '<span class="se-hint">Pas d’email enregistré pour ce propriétaire.</span>') +
-        (tel.length >= 10 ? '<a class="se-btn ghost sm" data-act="proprio-whatsapp" data-id="' + esc(d.id) + '" data-tel="' + esc(tel) + '" href="#">Ouvrir dans WhatsApp</a>' : '') +
-      '</div></div>';
+    const e = d.etape; const fil = d.fil || [];
+    if (!e && !fil.length) return '';
+    let bas = '';
+    if (e && (e.action === 'envoyer' || e.action === 'attente')) {
+      const cle = d.id + ':' + e.partie;
+      const texte = BROUILLONS_PROPRIO[cle] != null ? BROUILLONS_PROPRIO[cle] : (e.texte || '');
+      const tel = String(e.tel || '').replace(/\D/g, '');
+      bas = (e.action === 'attente'
+          ? '<div class="se-note" style="margin-top:12px">En attente de la réponse ' + (e.partie === 'vendeur' ? 'du propriétaire' : 'de l’acquéreur') + ' (envoyé le ' + dFR(e.envoyeLe) + '). Vous pouvez relancer :</div>'
+          : '<div class="se-kicker" style="margin-top:14px">À envoyer ' + (e.partie === 'vendeur' ? 'au propriétaire' : 'à l’acquéreur') + '</div>') +
+        '<p class="se-hint" style="margin-top:4px">' + esc(e.nom || '') + (e.email ? ' · ' + esc(e.email) : '') + (e.tel ? ' · ' + esc(e.tel) : '') + '</p>' +
+        '<textarea class="se-textarea" data-message-proprio="' + esc(cle) + '" style="min-height:170px;margin-top:8px">' + esc(texte) + '</textarea>' +
+        '<p class="se-hint" style="margin-top:6px">[CRÉNEAUX] devient un bouton par créneau (' + esc((e.creneaux || []).length) + ') et « Choisir un autre créneau ».</p>' +
+        '<div class="se-row" style="gap:8px;margin-top:8px;flex-wrap:wrap">' +
+          (e.email ? '<button class="se-btn sm" data-act="visite-envoyer" data-id="' + esc(d.id) + '" data-partie="' + esc(e.partie) + '" data-canal="email">' + (e.action === 'attente' ? 'Relancer par email' : 'Envoyer par email') + '</button>' : '') +
+          (tel.length >= 9 ? '<button class="se-btn ghost sm" data-act="visite-envoyer" data-id="' + esc(d.id) + '" data-partie="' + esc(e.partie) + '" data-canal="whatsapp">' + (e.action === 'attente' ? 'Relancer par WhatsApp' : 'Envoyer par WhatsApp') + '</button>' : '') +
+          (!e.email && tel.length < 9 ? '<span class="se-hint">Ni email ni téléphone pour ' + esc(e.nom || 'cette personne') + '.</span>' : '') +
+        '</div>';
+    } else if (e && e.action === 'confirmer') {
+      bas = '<div class="se-note" style="margin-top:12px;background:var(--color-ok-soft,#e8f3ec)"><b>Horaires calés : ' + esc(d.accordLisible || '') + '.</b> Le créneau est pré-rempli : cliquez « Confirmer la visite et envoyer l’adresse ». L’acquéreur reçoit l’adresse, le propriétaire la confirmation.</div>';
+    }
+    return '<div class="se-card"><div class="se-card-head"><h3>Calage de la visite</h3>' +
+        (d.rdv ? '<span class="se-badge open">Confirmée</span>' : e && e.action === 'confirmer' ? '<span class="se-badge open">Horaires calés</span>' : e && e.action === 'attente' ? '<span class="se-badge">En attente</span>' : '<span class="se-badge warn">À envoyer</span>') + '</div>' +
+      (fil.length ? '<div class="se-fil">' + fil.map(ligneFilVisite).join('') + '</div>' : '') + bas + '</div>';
   }
   function actionsVisiteHtml(d) {
     const m = d.mandat;
     const possible = d.visitePossible || { ok: false };
     const creneaux = (d.creneauxLisibles && d.creneauxLisibles.length) ? d.creneauxLisibles : (d.creneau ? [d.creneau] : []);
-    const premier = (d.choixProprio && (d.choixProprio.choisi || (d.choixProprio.autres || [])[0])) || (d.creneaux || [])[0] || '';
+    const premier = d.accord || (d.creneaux || [])[0] || '';
     const infoMandat = m && m.statut === 'signe'
       ? '<div class="se-kv" style="margin-top:4px">' + kv('Mandat', 'n° ' + esc(m.numero) + ' · signé le ' + dFR(m.signeLe)) + kv('Valable jusqu’au', dFR(m.expireLe)) + kv('Rétractation', m.demarrageAnticipe ? 'exécution immédiate demandée' : 'jusqu’au ' + dFR(m.retractationFin)) + '</div>' +
         '<a class="se-btn ghost sm" style="margin-top:8px" href="/api/mandat/' + encodeURIComponent(m.id) + '/document" target="_blank" rel="noopener">Voir le mandat signé</a>'
@@ -6672,7 +6689,7 @@
       head(esc(nom || 'Membre'), 'Conversation', esc((conv && conv.email) || (c && c.email) || '')) +
       '<div class="se-card" style="max-width:760px">' +
         '<div class="se-chat" data-fil-messages style="max-height:min(60vh,560px);overflow-y:auto">' +
-          (fil ? (fil.length ? fil.map((m) => '<div class="se-bubble ' + (m.de === 'agent' ? 'me' : 'agent') + '">' + esc(m.texte).replace(/\n/g, '<br>') + '<time>' + (m.de === 'agent' && m.auteur ? esc(m.auteur) + ' · ' : '') + dCourt(m.at) + ' ' + tFR(m.at) + '</time></div>').join('')
+          (fil ? (fil.length ? fil.map((m) => m.de === 'visite' ? '<div class="se-fil-note">' + ICONS.calendar + '<span>' + esc(m.texte) + ' · ' + dCourt(m.at) + (m.demandeId ? ' · <a href="#/demande/srv-' + esc(m.demandeId) + '">Voir la visite</a>' : '') + '</span></div>' : '<div class="se-bubble ' + (m.de === 'agent' ? 'me' : 'agent') + '">' + esc(m.texte).replace(/\n/g, '<br>') + '<time>' + (m.de === 'agent' && m.auteur ? esc(m.auteur) + ' · ' : '') + dCourt(m.at) + ' ' + tFR(m.at) + '</time></div>').join('')
             : '<p class="se-muted">Aucun message pour l’instant.</p>')
             : '<p class="se-muted">Chargement…</p>') +
         '</div>' +
@@ -7750,26 +7767,20 @@
     'demande-ouvrir': (el, id) => { const d = state.demandes.find((x) => x.id === id || x.serverDemandeId === id); if (d) { location.hash = '#/demande/' + d.id; } },
     'accepter-adhesion': async (el, id) => { await decisionDemande(id, 'valider'); },
     'suspendre-adhesion': (el, id) => { modal = suspendreModal(id); render(); },
-    'proprio-envoyer': async (el, id) => {
-      const d = state.demandes.find((x) => x.id === id); const zone = document.querySelector('[data-message-proprio="' + id + '"]');
+    'visite-envoyer': async (el, id) => {
+      const d = state.demandes.find((x) => x.id === id); const partie = el.getAttribute('data-partie'); const canal = el.getAttribute('data-canal');
+      const zone = document.querySelector('[data-message-proprio="' + id + ':' + partie + '"]');
       if (!d || !zone) return;
+      const fen = canal === 'whatsapp' ? window.open('', '_blank') : null;
       el.disabled = true;
       try {
-        const r = await fetch('/api/demandes/' + encodeURIComponent(d.serverDemandeId || id) + '/message-proprio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texte: zone.value }) });
+        const r = await fetch('/api/demandes/' + encodeURIComponent(d.serverDemandeId || id) + '/visite-envoyer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ partie: partie, canal: canal, texte: zone.value }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'Envoi impossible');
-        d.messageProprio = j.messageProprio; delete BROUILLONS_PROPRIO[id]; commit(); render(); toast('Message envoyé au propriétaire.', 'ok');
-      } catch (e) { el.disabled = false; toast(e.message, 'warn'); }
-    },
-    'proprio-whatsapp': (el, id) => {
-      const zone = document.querySelector('[data-message-proprio="' + id + '"]');
-      const d = state.demandes.find((x) => x.id === id); const L = d && d.liensChoix;
-      let texte = zone ? zone.value : '';
-      if (L) {
-        const liens = L.creneaux.map((l) => '• ' + l.label.charAt(0).toUpperCase() + l.label.slice(1) + ' : ' + l.url).join('\n') + '\n• Proposer d’autres créneaux : ' + L.aucun;
-        texte = texte.indexOf('[CRÉNEAUX]') > -1 ? texte.replace('[CRÉNEAUX]', liens) : texte + '\n\n' + liens;
-      }
-      window.open('https://wa.me/' + el.getAttribute('data-tel') + '?text=' + encodeURIComponent(texte), '_blank', 'noopener');
+        if (j.whatsapp) { const url = 'https://wa.me/' + j.whatsapp.tel + '?text=' + encodeURIComponent(j.whatsapp.texte); if (fen) fen.location = url; else window.open(url, '_blank', 'noopener'); }
+        delete BROUILLONS_PROPRIO[id + ':' + partie];
+        await syncServeur(); render(); toast(canal === 'whatsapp' ? 'WhatsApp ouvert avec le message et les liens.' : 'Message envoyé.', 'ok');
+      } catch (e) { if (fen) fen.close(); el.disabled = false; toast(e.message, 'warn'); }
     },
     'refus-armer': (el, id) => { state.__refusArme = id; render(); },
     'refus-annuler': () => { state.__refusArme = ''; render(); },

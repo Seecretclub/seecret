@@ -3162,7 +3162,7 @@ app.get('/api/mon-journal', requireAuth, (req, res) => {
 // dans le CRM (Messages). Chaque message prévient l'autre côté par email.
 const MESSAGE_MAX = 2000;
 function escHtml(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function messageSortant(m) { return { id: m.id, de: m.de, auteur: m.auteur || '', texte: m.texte, at: m.at }; }
+function messageSortant(m) { return { id: m.id, de: m.de, auteur: m.auteur || '', texte: m.texte, at: m.at, demandeId: m.demandeId || null }; }
 // Destinataire de l'email « nouveau message » : l'adresse de connexion au CRM
 // de l'agent attribué au membre ; à défaut (membre pas encore attribué),
 // AGENCE_EMAIL_MESSAGES, sinon les super-admins (ADMIN_EMAILS).
@@ -3180,7 +3180,7 @@ function conversationVisible(req, db, leadId) {
 app.get('/api/mes-messages', requireAuth, (req, res) => {
   const db = req.db;
   db.messages = Array.isArray(db.messages) ? db.messages : [];
-  const fil = db.messages.filter((m) => m.leadId === req.lead.id);
+  const fil = db.messages.filter((m) => m.leadId === req.lead.id && !m.interne);
   let change = false;
   fil.forEach((m) => { if (m.de === 'agent' && !m.luMembre) { m.luMembre = true; change = true; } });
   (db.notifications || []).forEach((n) => { if (n.leadId === req.lead.id && n.type === 'message' && !n.lue) { n.lue = true; change = true; } });
@@ -4350,42 +4350,86 @@ function creneauLisible(c) {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(c || '');
   if (!m) return String(c || '');
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
-  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ' à ' + m[4] + ' h ' + m[5];
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ' à ' + Number(m[4]) + ' h ' + m[5];
 }
 
-// Message au propriétaire, prêt à envoyer : l'agent le relit, le modifie s'il
-// veut, puis l'envoie (email) depuis la fiche de la demande de visite.
-// [CRÉNEAUX] marque, dans le message, l'endroit où s'affichent les boutons de
-// choix (email) ou les liens (WhatsApp). Chaque lien mène à une page Seecret où
-// le propriétaire confirme d'un clic ; l'agent est prévenu aussitôt.
+// ---- Calage des visites : aller-retour vendeur ↔ acheteur, agent au milieu ----
+// Chaque demande de visite garde un fil (d.fil) : propositions de l'acheteur,
+// envois de l'agent, réponses du vendeur ou de l'acheteur, confirmation. Le
+// « tour » (d.tour) dit qui doit répondre et sur quels créneaux. Chaque partie
+// répond d'un clic depuis un lien personnel (sans compte) : un créneau, ou
+// d'autres créneaux choisis dans un calendrier. L'agent garde la main : il
+// confirme la visite quand les horaires concordent (d.accord), sinon il
+// transmet la contre-proposition à l'autre partie.
+// [CRÉNEAUX] marque, dans le message, l'endroit des boutons (email) ou des
+// liens (WhatsApp).
 const MARQUE_CRENEAUX = '[CRÉNEAUX]';
-function choixProprioDe(d) {
-  if (!d.choixProprio || !d.choixProprio.jeton) d.choixProprio = { jeton: crypto.randomBytes(18).toString('hex'), choisi: null, aucun: false, at: null, __nouveau: true };
-  return d.choixProprio;
-}
-function liensChoixProprio(origine, d) {
-  const c = choixProprioDe(d); const base = origine + '/visite/choix/' + c.jeton;
-  return { creneaux: (d.creneaux || []).map((x, i) => ({ label: creneauLisible(x), url: base + '?c=' + i })), aucun: base + '?c=aucun' };
-}
 function proprioDuBien(db, bien) { return bien && bien.leadId ? db.leads.find((l) => l.id === bien.leadId) : null; }
-function brouillonVisiteProprio(db, bien, creneauxTexte) {
-  const p = proprioDuBien(db, bien);
-  const appel = p && p.civilite === 'homme' ? 'Monsieur ' + (p.nom || '') : p && p.civilite === 'femme' ? 'Madame ' + (p.nom || '') : (p && p.prenom) || '';
-  const liste = creneauxTexte.filter(Boolean);
-  const quand = liste.length > 1 ? liste.slice(0, -1).join(', ') + ' ou ' + liste[liste.length - 1] : (liste[0] || '');
-  const agent = (p && agentDuMembre(db, p).nom) || DEFAULT_AGENT_NOM;
-  return 'Bonjour' + (appel ? ' ' + appel.trim() : '') + ',\n\n' +
-    'J’ai une demande de visite pour votre bien « ' + (bien.titre || 'votre bien') + ' » ' + (liste.length > 1 ? 'sur l’un de ces créneaux : ' : 'le ') + quand + '.\n\n' +
-    (liste.length > 1 ? 'Cliquez simplement sur celui qui vous convient, je m’occupe du reste :' : 'Confirmez-le d’un clic, je m’occupe du reste :') + '\n\n' + MARQUE_CRENEAUX + '\n\n' +
-    'Bien à vous,\n' + agent + '\nSeecret';
+function autrePartie(p) { return p === 'vendeur' ? 'acheteur' : 'vendeur'; }
+function jetonVisite(d, partie) {
+  d.jetons = d.jetons || {};
+  if (!d.jetons.vendeur && d.choixProprio && d.choixProprio.jeton) d.jetons.vendeur = d.choixProprio.jeton;
+  if (!d.jetons[partie]) d.jetons[partie] = crypto.randomBytes(18).toString('hex');
+  return d.jetons[partie];
+}
+function filVisite(d) { d.fil = Array.isArray(d.fil) ? d.fil : []; return d.fil; }
+function personnesVisite(db, d) {
+  const bien = db.biens.find((x) => x.id === d.bienId) || null;
+  return { bien: bien, vendeur: proprioDuBien(db, bien), acheteur: db.leads.find((l) => l.id === d.leadId) || null };
+}
+// Trace dans le fil, et dans la conversation Messages de la personne concernée
+// (note interne : jamais montrée au membre dans son espace).
+function noterVisite(db, d, e) {
+  const entree = Object.assign({ id: uid('fv'), at: nowISO() }, e);
+  filVisite(d).push(entree);
+  const pers = personnesVisite(db, d);
+  const qui = e.partie ? pers[e.partie] : null;
+  if (qui && e.texteConversation) {
+    db.messages = Array.isArray(db.messages) ? db.messages : [];
+    db.messages.push({ id: uid('msg'), leadId: qui.id, de: 'visite', interne: true, demandeId: d.id, texte: e.texteConversation, at: entree.at, luAgence: e.de === 'agent' });
+  }
+  delete entree.texteConversation;
+  return entree;
+}
+function liensVisite(origine, d, partie, creneaux) {
+  const base = origine + '/visite/choix/' + jetonVisite(d, partie);
+  return { creneaux: (creneaux || []).map((x, i) => ({ label: creneauLisible(x), url: base + '?c=' + i })), autre: base + '?c=autre' };
+}
+function appelPersonne(p) {
+  if (!p) return '';
+  if (p.civilite === 'homme' && p.nom) return 'Monsieur ' + p.nom;
+  if (p.civilite === 'femme' && p.nom) return 'Madame ' + p.nom;
+  return p.prenom || '';
+}
+// Prochaine étape : à qui écrire, avec quels créneaux, et le message prêt.
+function prochaineEtapeVisite(db, d) {
+  if (d.statut !== 'nouvelle') return null;
+  const pers = personnesVisite(db, d);
+  const fil = filVisite(d);
+  const reponses = fil.filter((x) => x.type === 'proposition' || x.type === 'choix');
+  const derniere = reponses[reponses.length - 1];
+  if (d.accord) return { action: 'confirmer', creneau: d.accord };
+  let partie = 'vendeur'; let creneaux = d.creneaux || [];
+  if (derniere && derniere.type === 'proposition' && d.tour && d.tour.repondu) { partie = autrePartie(derniere.de); creneaux = derniere.creneaux; }
+  else if (d.tour && !d.tour.repondu) { const pa = pers[d.tour.partie]; return { action: 'attente', partie: d.tour.partie, creneaux: d.tour.creneaux, envoyeLe: d.tour.envoyeLe, texte: d.tour.texte || '', nom: pa ? nomComplet(pa) : '', email: pa ? (pa.email || '') : '', tel: pa ? (pa.tel || '') : '' }; }
+  const p = pers[partie];
+  const agent = (pers.vendeur && agentDuMembre(db, pers.vendeur).nom) || DEFAULT_AGENT_NOM;
+  const titre = (pers.bien && pers.bien.titre) || 'votre bien';
+  const appel = appelPersonne(p);
+  let corps;
+  if (partie === 'vendeur' && !reponses.length) corps = 'J’ai une demande de visite pour votre bien « ' + titre + ' ». Je vous laisse choisir le créneau qui vous convient le mieux, ou à défaut m’en proposer un qui vous arrange mieux.';
+  else if (partie === 'vendeur') corps = 'Pour la visite de votre bien « ' + titre + ' », l’acquéreur propose de nouveaux créneaux. Je vous laisse choisir celui qui vous convient le mieux, ou à défaut m’en proposer un autre.';
+  else corps = 'Pour la visite de « ' + titre + ' », le propriétaire ne peut pas aux horaires que vous aviez proposés. Voici ses disponibilités : je vous laisse choisir celle qui vous convient, ou à défaut m’en proposer une autre.';
+  const texte = 'Bonjour' + (appel ? ' ' + appel : '') + ',\n\n' + corps + '\n\n' + MARQUE_CRENEAUX + '\n\nBien à vous,\n' + agent + '\nSeecret';
+  return { action: 'envoyer', partie: partie, creneaux: creneaux, texte: texte, nom: p ? nomComplet(p) : '', email: p ? (p.email || '') : '', tel: p ? (p.tel || '') : '' };
 }
 function htmlBoutonsChoix(liens) {
   const btn = (url, label, discret) => '<a href="' + escHtml(url) + '" style="display:block;margin:0 0 10px;padding:14px 18px;border-radius:999px;text-decoration:none;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:15px;' +
     (discret ? 'color:#5f5a54;border:1px solid #e3ded7;background:#ffffff;' : 'color:#ffffff;background:#141210;') + '">' + escHtml(label) + '</a>';
-  return '<span style="display:block;margin:18px 0;">' + liens.creneaux.map((l) => btn(l.url, l.label.charAt(0).toUpperCase() + l.label.slice(1))).join('') + btn(liens.aucun, 'Proposer d’autres créneaux', true) + '</span>';
+  return '</p><div style="margin:18px 0;">' + liens.creneaux.map((l) => btn(l.url, l.label.charAt(0).toUpperCase() + l.label.slice(1))).join('') + btn(liens.autre, 'Choisir un autre créneau', true) + '</div><p style="font-size:15px;line-height:1.7;color:#2b2724;margin:0;">';
 }
 function emailTexteLibre(texte, liens) {
-  const corps = escHtml(texte).replace(/\n/g, '<br>');
+  const corps = escHtml(texte).replace(/\n\n\[CRÉNEAUX\]\n\n/, MARQUE_CRENEAUX).replace(/\n/g, '<br>');
   const html = liens ? (corps.indexOf(MARQUE_CRENEAUX) > -1 ? corps.replace(MARQUE_CRENEAUX, htmlBoutonsChoix(liens)) : corps + htmlBoutonsChoix(liens)) : corps;
   return emailTexteLibreHtml(html);
 }
@@ -4396,6 +4440,11 @@ function emailTexteLibreHtml(html) {
     '<div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;margin-bottom:18px;">Seecret</div>',
     '<p style="font-size:15px;line-height:1.7;color:#2b2724;margin:0;">' + html + '</p>',
     '</div></td></tr></table></body></html>'].join('');
+}
+function texteWhatsappVisite(texte, liens) {
+  if (!liens) return texte;
+  const l = liens.creneaux.map((x) => '• ' + x.label.charAt(0).toUpperCase() + x.label.slice(1) + ' : ' + x.url).join('\n') + '\n• Choisir un autre créneau : ' + liens.autre;
+  return texte.indexOf(MARQUE_CRENEAUX) > -1 ? texte.replace(MARQUE_CRENEAUX, l) : texte + '\n\n' + l;
 }
 
 app.post('/api/visites', requireAuth, (req, res) => {
@@ -4429,12 +4478,12 @@ app.post('/api/visites', requireAuth, (req, res) => {
   demande.note = note;
   demande.message = 'Créneaux proposés : ' + texteCreneaux + (note ? '\n' + note : '');
   demande.mandatId = mandat ? mandat.id : null;
-  if (!demande.messageProprio || !demande.messageProprio.envoyeLe) {
-    demande.messageProprio = { texte: brouillonVisiteProprio(req.db, bien, creneaux.length ? creneaux.map(creneauLisible) : [creneauLibre]), envoyeLe: null };
-  }
+  noterVisite(req.db, demande, { de: 'acheteur', type: 'demande', partie: 'acheteur', creneaux: creneaux, note: note });
+  // Les créneaux changent : le calage repart du début (nouvel envoi au vendeur).
+  if (!nouvelle) { demande.tour = null; demande.accord = null; }
   if (nouvelle && proprioDuBien(req.db, bien)) {
-    creerTacheDemande(req.db, demande, 'Prévenir le propriétaire : visite demandée sur « ' + (bien.titre || 'son bien') + ' » (message prêt)');
-    req.db.tasks[req.db.tasks.length - 1].sousType = 'message_proprio';
+    creerTacheDemande(req.db, demande, 'Proposer les créneaux au propriétaire : visite demandée sur « ' + (bien.titre || 'son bien') + ' » (message prêt)');
+    req.db.tasks[req.db.tasks.length - 1].sousType = 'calage';
   }
   if (nouvelle) {
     creerTacheDemande(req.db, demande, 'Demande de visite de ' + nomComplet(req.lead) + (mandat ? ' — mandat signé, visite à confirmer' : ' — mandat à signer'));
@@ -8710,100 +8759,168 @@ app.get('/api/demandes', requireAdmin, (req, res) => {
       visitePossible: mandatPermetVisite(actif),
       creneauxLisibles: (d.creneaux || []).map(creneauLisible),
       proprio: (() => { const b = db.biens.find((x) => x.id === d.bienId); const p = proprioDuBien(db, b); return p ? { nom: nomComplet(p), email: p.email || '', tel: p.tel || '' } : null; })(),
-      liensChoix: (d.creneaux || []).length ? liensChoixProprio(originOf(req), d) : null,
-      choixProprio: d.choixProprio ? { choisi: d.choixProprio.choisi || null, choisiLisible: d.choixProprio.choisi ? creneauLisible(d.choixProprio.choisi) : '', aucun: !!d.choixProprio.aucun, autres: d.choixProprio.autres || [], autresLisibles: (d.choixProprio.autres || []).map(creneauLisible), note: d.choixProprio.note || '', at: d.choixProprio.at || null } : null
+      etape: prochaineEtapeVisite(db, d),
+      fil: filVisite(d).map((x) => Object.assign({}, x, { lisibles: (x.creneaux || []).map(creneauLisible) })),
+      accord: d.accord || null, accordLisible: d.accord ? creneauLisible(d.accord) : '',
+      tour: d.tour ? { partie: d.tour.partie, lisibles: (d.tour.creneaux || []).map(creneauLisible), envoyeLe: d.tour.envoyeLe, repondu: !!d.tour.repondu } : null
     });
   });
-  if (db.demandes.some((d) => d.type === 'visite' && (d.creneaux || []).length && d.choixProprio && d.choixProprio.__nouveau)) { db.demandes.forEach((d) => { if (d.choixProprio) delete d.choixProprio.__nouveau; }); writeDb(db); }
   res.json({ ok: true, demandes: demandes, agenceManquants: agenceManquants() });
 });
 
-// Page publique (sans compte) où le propriétaire choisit son créneau. Le lien
-// de l'email ouvre une page de confirmation (un GET ne change rien : certains
+// Page publique (sans compte) où le vendeur ou l'acheteur répond. Le lien de
+// l'email ouvre une page de confirmation (un GET ne change rien : certains
 // antivirus de messagerie ouvrent les liens tout seuls) ; le bouton confirme.
-function pageChoixVisite(titre, corps) {
+function pageChoixVisite(titre, corps, script) {
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>' + escHtml(titre) + ' · Seecret</title>' +
-    '<style>body{margin:0;background:#faf9f7;color:#141210;font-family:Georgia,"Times New Roman",serif}main{max-width:480px;margin:0 auto;padding:48px max(16px,env(safe-area-inset-left)) 48px max(16px,env(safe-area-inset-right))}' +
-    '.k{font:600 12px/1 Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54}.c{background:#fff;border:1px solid #eeebe6;border-radius:24px;padding:28px 22px;margin-top:16px}' +
+    '<style>body{margin:0;background:#faf9f7;color:#141210;font-family:Georgia,"Times New Roman",serif}main{max-width:520px;margin:0 auto;padding:40px max(16px,env(safe-area-inset-left)) 48px max(16px,env(safe-area-inset-right))}' +
+    '.k{font:600 12px/1 Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54}.c{background:#fff;border:1px solid #eeebe6;border-radius:24px;padding:26px 20px;margin-top:16px}' +
     'h1{font-weight:400;font-size:26px;line-height:1.2;margin:0 0 10px}p{font-size:15px;line-height:1.65;color:#5f5a54;margin:0 0 14px}b{color:#141210}' +
     'button,.b{display:block;width:100%;box-sizing:border-box;margin:10px 0 0;padding:15px 18px;border-radius:999px;border:0;background:#141210;color:#fff;font:15px Arial,sans-serif;cursor:pointer;text-align:center;text-decoration:none}' +
-    '.d{background:#fff;color:#5f5a54;border:1px solid #e3ded7}textarea{width:100%;box-sizing:border-box;border:1px solid #e3ded7;border-radius:14px;padding:12px;font:15px Arial,sans-serif;min-height:90px}</style></head>' +
-    '<body><main><div class="k">Seecret</div><div class="c">' + corps + '</div></main></body></html>';
+    'button[disabled]{opacity:.4;cursor:default}.d{background:#fff;color:#5f5a54;border:1px solid #e3ded7}textarea{width:100%;box-sizing:border-box;border:1px solid #e3ded7;border-radius:14px;padding:12px;font:15px Arial,sans-serif;min-height:80px}' +
+    '.lbl{font:600 11px Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#5f5a54;margin:18px 0 8px}' +
+    '.jours{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}.jour{flex:0 0 64px;scroll-snap-align:start;border:1px solid #e3ded7;border-radius:16px;background:#fff;padding:10px 4px;text-align:center;font:13px Arial,sans-serif;color:#141210;cursor:pointer}' +
+    '.jour small{display:block;color:#9a948c;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.jour b{display:block;font-size:20px;margin:2px 0}.jour.on{background:#141210;color:#fff;border-color:#141210}.jour.on b{color:#fff}.jour.on small{color:#cfc8bf}.jour i{display:block;width:6px;height:6px;border-radius:50%;background:#b08d57;margin:4px auto 0;visibility:hidden}.jour.a i{visibility:visible}' +
+    '.heures{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}.h{border:1px solid #e3ded7;border-radius:999px;background:#fff;padding:10px 0;font:14px Arial,sans-serif;color:#141210;cursor:pointer}.h.on{background:#141210;color:#fff;border-color:#141210}' +
+    '.choix{display:flex;flex-wrap:wrap;gap:8px}.choix span{background:#f3efe9;border-radius:999px;padding:8px 12px;font:13px Arial,sans-serif;color:#141210}.choix button{all:unset;cursor:pointer;margin-left:6px;color:#9a948c}</style></head>' +
+    '<body><main><div class="k">Seecret</div><div class="c">' + corps + '</div></main>' + (script ? '<script>' + script + '</script>' : '') + '</body></html>';
 }
+// Calendrier : 21 jours, créneaux de 30 min de 8 h à 20 h 30, plusieurs choix.
+const SCRIPT_CALENDRIER = `(function(){var J=['dim.','lun.','mar.','mer.','jeu.','ven.','sam.'],M=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+var jours=document.getElementById('jours'),heures=document.getElementById('heures'),liste=document.getElementById('liste'),champ=document.getElementById('creneaux'),envoi=document.getElementById('envoi');
+var choisis=[],jour=null,pad=function(n){return String(n).padStart(2,'0')};
+var base=new Date();base.setHours(0,0,0,0);
+function iso(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function lisible(c){var d=new Date(c.slice(0,10)+'T12:00:00');return J[d.getDay()]+' '+d.getDate()+' '+M[d.getMonth()]+' à '+Number(c.slice(11,13))+' h '+c.slice(14,16)}
+for(var i=1;i<=21;i++){var d=new Date(base);d.setDate(d.getDate()+i);var b=document.createElement('button');b.type='button';b.className='jour';b.dataset.j=iso(d);b.innerHTML='<small>'+J[d.getDay()]+'</small><b>'+d.getDate()+'</b>'+M[d.getMonth()]+'<i></i>';jours.appendChild(b)}
+function maj(){Array.prototype.forEach.call(jours.children,function(b){b.classList.toggle('on',b.dataset.j===jour);b.classList.toggle('a',choisis.some(function(c){return c.indexOf(b.dataset.j)===0}))});
+heures.innerHTML='';if(jour){for(var h=8;h<=20;h++)for(var m=0;m<60;m+=30){var c=jour+'T'+pad(h)+':'+pad(m),x=document.createElement('button');x.type='button';x.className='h'+(choisis.indexOf(c)>-1?' on':'');x.dataset.c=c;x.textContent=h+' h '+pad(m);heures.appendChild(x)}}
+else heures.innerHTML='<p style="margin:0">Touchez un jour pour voir les horaires.</p>';
+choisis.sort();liste.innerHTML=choisis.length?choisis.map(function(c){return '<span>'+lisible(c)+'<button type="button" data-x="'+c+'" aria-label="Retirer">×</button></span>'}).join(''):'<p style="margin:0">Aucun créneau choisi pour l’instant.</p>';
+champ.value=choisis.join(',');envoi.disabled=!choisis.length;envoi.textContent=choisis.length>1?'Envoyer ces '+choisis.length+' créneaux':'Envoyer ce créneau'}
+jours.addEventListener('click',function(e){var b=e.target.closest('.jour');if(b){jour=b.dataset.j;maj()}});
+heures.addEventListener('click',function(e){var b=e.target.closest('.h');if(!b)return;var i=choisis.indexOf(b.dataset.c);if(i>-1)choisis.splice(i,1);else if(choisis.length<6)choisis.push(b.dataset.c);maj()});
+liste.addEventListener('click',function(e){var b=e.target.closest('[data-x]');if(b){choisis.splice(choisis.indexOf(b.dataset.x),1);maj()}});
+jour=jours.children[0].dataset.j;maj()})();`;
 function demandeParJeton(db, jeton) {
-  return db.demandes.find((d) => d.type === 'visite' && d.choixProprio && d.choixProprio.jeton === String(jeton || ''));
+  const j = String(jeton || ''); if (!j) return null;
+  for (const d of db.demandes) {
+    if (d.type !== 'visite') continue;
+    if (d.jetons && d.jetons.vendeur === j) return { d: d, partie: 'vendeur' };
+    if (d.jetons && d.jetons.acheteur === j) return { d: d, partie: 'acheteur' };
+    if (d.choixProprio && d.choixProprio.jeton === j) return { d: d, partie: 'vendeur' };
+  }
+  return null;
 }
 app.get('/visite/choix/:jeton', (req, res) => {
-  const db = readDb(); const d = demandeParJeton(db, req.params.jeton);
+  const db = readDb(); const t = demandeParJeton(db, req.params.jeton);
   res.set('Cache-Control', 'no-store');
-  if (!d) return res.status(404).send(pageChoixVisite('Lien expiré', '<h1>Ce lien n’est plus valable</h1><p>Contactez votre agent Seecret, il vous répondra rapidement.</p>'));
-  const bien = db.biens.find((x) => x.id === d.bienId) || {};
-  const c = d.choixProprio;
-  if (d.statut !== 'nouvelle' || c.choisi || c.aucun) {
-    return res.send(pageChoixVisite('Réponse enregistrée', '<h1>Merci, c’est noté</h1><p>' + (c.choisi ? 'Vous avez choisi <b>' + escHtml(creneauLisible(c.choisi)) + '</b>.' : c.aucun ? ((c.autres || []).length ? 'Vous avez proposé : <b>' + escHtml(c.autres.map(creneauLisible).join(', ')) + '</b>.' : 'Vous nous avez indiqué qu’aucun créneau ne convenait.') : 'Cette visite a déjà été organisée.') + ' Votre agent s’occupe de la suite.</p>'));
+  if (!t) return res.status(404).send(pageChoixVisite('Lien expiré', '<h1>Ce lien n’est plus valable</h1><p>Contactez votre agent Seecret, il vous répondra rapidement.</p>'));
+  const d = t.d; const bien = db.biens.find((x) => x.id === d.bienId) || {};
+  const titre = escHtml(bien.titre || (t.partie === 'vendeur' ? 'votre bien' : 'ce bien'));
+  if (d.statut !== 'nouvelle' && d.rdv) return res.send(pageChoixVisite('Visite confirmée', '<h1>La visite est confirmée</h1><p>Rendez-vous le <b>' + escHtml(creneauLisible(d.rdv.date + 'T' + d.rdv.heure)) + '</b>. Votre agent vous a envoyé les détails.</p>'));
+  if (d.statut !== 'nouvelle') return res.send(pageChoixVisite('Visite', '<h1>Cette demande est close</h1><p>Contactez votre agent Seecret pour toute question.</p>'));
+  const tour = d.tour;
+  if (!tour || tour.partie !== t.partie || tour.repondu) {
+    const mienne = filVisite(d).filter((x) => x.de === t.partie && (x.type === 'choix' || x.type === 'proposition')).pop();
+    return res.send(pageChoixVisite('Réponse enregistrée', '<h1>Merci, c’est noté</h1><p>' + (mienne ? (mienne.type === 'choix' ? 'Vous avez choisi <b>' : 'Vous avez proposé <b>') + escHtml(mienne.creneaux.map(creneauLisible).join(', ')) + '</b>. ' : '') + 'Votre agent revient vers vous dès que l’horaire est calé.</p>'));
   }
-  const i = String(req.query.c || '');
-  const action = '/visite/choix/' + encodeURIComponent(c.jeton);
-  if (i === 'aucun') {
-    const demain = new Date(Date.now() + 864e5).toISOString().slice(0, 10) + 'T08:00';
-    const champ = (n) => '<label style="display:block;font:13px Arial,sans-serif;color:#5f5a54;margin:12px 0 4px">Créneau ' + n + (n > 1 ? ' (facultatif)' : '') + '</label><input type="datetime-local" name="autre' + n + '" min="' + demain + '" step="900"' + (n === 1 ? ' required' : '') + ' style="width:100%;box-sizing:border-box;border:1px solid #e3ded7;border-radius:14px;padding:12px;font:15px Arial,sans-serif;background:#fff">';
-    return res.send(pageChoixVisite('Visite', '<h1>Proposer d’autres créneaux</h1><p>Pour « ' + escHtml(bien.titre || 'votre bien') + ' ». Indiquez un ou plusieurs moments qui vous conviennent : votre agent les propose à l’acquéreur.</p>' +
-      '<form method="post" action="' + action + '"><input type="hidden" name="c" value="aucun">' + champ(1) + champ(2) + champ(3) +
-      '<label style="display:block;font:13px Arial,sans-serif;color:#5f5a54;margin:12px 0 4px">Un mot pour votre agent (facultatif)</label><textarea name="note" maxlength="500" placeholder="Par exemple : plutôt en semaine après 18 h"></textarea><button type="submit">Envoyer mes créneaux</button></form>'));
+  const action = '/visite/choix/' + encodeURIComponent(req.params.jeton);
+  const c = String(req.query.c || '');
+  if (c === 'autre' || c === 'aucun') {
+    return res.send(pageChoixVisite('Proposer un créneau', '<h1>Vos disponibilités</h1><p>Visite de « ' + titre + ' ». Choisissez un ou plusieurs créneaux qui vous arrangent : votre agent s’occupe du reste.</p>' +
+      '<form method="post" action="' + action + '"><input type="hidden" name="c" value="autre"><input type="hidden" name="creneaux" id="creneaux">' +
+      '<div class="lbl">Le jour</div><div class="jours" id="jours"></div><div class="lbl">L’heure (plusieurs possibles)</div><div class="heures" id="heures"></div>' +
+      '<div class="lbl">Vos créneaux</div><div class="choix" id="liste"></div><div class="lbl">Un mot (facultatif)</div><textarea name="note" maxlength="500" placeholder="Par exemple : plutôt en fin de journée"></textarea>' +
+      '<button type="submit" id="envoi" disabled>Envoyer</button></form><a class="b d" href="' + action + '">Revenir aux créneaux proposés</a>', SCRIPT_CALENDRIER));
   }
-  const creneau = (d.creneaux || [])[Number(i)];
-  if (!creneau) {
-    return res.send(pageChoixVisite('Visite', '<h1>Choisissez un créneau</h1><p>Pour « ' + escHtml(bien.titre || 'votre bien') + ' ».</p>' +
-      (d.creneaux || []).map((x, k) => '<a class="b" href="' + action + '?c=' + k + '">' + escHtml(creneauLisible(x)) + '</a>').join('') + '<a class="b d" href="' + action + '?c=aucun">Proposer d’autres créneaux</a>'));
+  const creneau = (tour.creneaux || [])[Number(c)];
+  if (c === '' || !creneau) {
+    return res.send(pageChoixVisite('Visite', '<h1>Choisissez un créneau</h1><p>Visite de « ' + titre + ' ».</p>' +
+      (tour.creneaux || []).map((x, k) => '<a class="b" href="' + action + '?c=' + k + '">' + escHtml(creneauLisible(x)) + '</a>').join('') + '<a class="b d" href="' + action + '?c=autre">Choisir un autre créneau</a>'));
   }
-  res.send(pageChoixVisite('Confirmer le créneau', '<h1>Confirmer ce créneau ?</h1><p>Visite de « ' + escHtml(bien.titre || 'votre bien') + ' » le <b>' + escHtml(creneauLisible(creneau)) + '</b>.</p>' +
-    '<form method="post" action="' + action + '"><input type="hidden" name="c" value="' + escHtml(i) + '"><button type="submit">Oui, je confirme ce créneau</button></form><a class="b d" href="' + action + '">Choisir un autre créneau</a>'));
+  res.send(pageChoixVisite('Confirmer le créneau', '<h1>Confirmer ce créneau ?</h1><p>Visite de « ' + titre + ' » le <b>' + escHtml(creneauLisible(creneau)) + '</b>.</p>' +
+    '<form method="post" action="' + action + '"><input type="hidden" name="c" value="' + escHtml(c) + '"><button type="submit">Oui, ce créneau me convient</button></form><a class="b d" href="' + action + '?c=autre">Choisir un autre créneau</a>'));
 });
 app.post('/visite/choix/:jeton', express.urlencoded({ extended: false, limit: '8kb' }), async (req, res) => {
-  const db = readDb(); const d = demandeParJeton(db, req.params.jeton);
-  if (!d) return res.status(404).send(pageChoixVisite('Lien expiré', '<h1>Ce lien n’est plus valable</h1><p>Contactez votre agent Seecret.</p>'));
-  const c = d.choixProprio; const bien = db.biens.find((x) => x.id === d.bienId) || {}; const p = proprioDuBien(db, bien);
-  if (d.statut !== 'nouvelle' || c.choisi || c.aucun) return res.redirect(303, '/visite/choix/' + encodeURIComponent(c.jeton));
+  const db = readDb(); const t = demandeParJeton(db, req.params.jeton);
+  if (!t) return res.status(404).send(pageChoixVisite('Lien expiré', '<h1>Ce lien n’est plus valable</h1><p>Contactez votre agent Seecret.</p>'));
+  const d = t.d; const retour = '/visite/choix/' + encodeURIComponent(req.params.jeton);
+  if (d.statut !== 'nouvelle' || !d.tour || d.tour.partie !== t.partie || d.tour.repondu) return res.redirect(303, retour);
+  const pers = personnesVisite(db, d); const bien = pers.bien || {};
   const v = String((req.body && req.body.c) || '');
   const note = String((req.body && req.body.note) || '').slice(0, 500);
-  const creneau = v === 'aucun' ? null : (d.creneaux || [])[Number(v)];
-  if (v !== 'aucun' && !creneau) return res.redirect(303, '/visite/choix/' + encodeURIComponent(c.jeton));
-  const autres = v === 'aucun' ? creneauxPropres(['autre1', 'autre2', 'autre3'].map((k) => req.body && req.body[k])) : [];
-  if (v === 'aucun' && !autres.length && !note) return res.redirect(303, '/visite/choix/' + encodeURIComponent(c.jeton) + '?c=aucun');
-  c.choisi = creneau || null; c.aucun = v === 'aucun'; c.autres = autres; c.note = note; c.at = nowISO();
-  const nomP = p ? nomComplet(p) : 'Le propriétaire';
-  const titre = c.aucun ? nomP + (autres.length ? ' propose d’autres créneaux : ' + autres.map(creneauLisible).join(', ') : ' ne peut pas aux créneaux proposés') + ' (« ' + (bien.titre || 'bien') + ' »)' : nomP + ' a choisi ' + creneauLisible(creneau) + ' : confirmez la visite (« ' + (bien.titre || 'bien') + ' »)';
-  creerTacheDemande(db, d, titre); db.tasks[db.tasks.length - 1].sousType = 'choix_proprio';
-  logActivite(db, { leadId: p ? p.id : null, bienId: bien.id, type: 'visite_proprio_reponse', auteur: nomP + ' (propriétaire)' });
+  let entree;
+  if (v === 'autre') {
+    const creneaux = String((req.body && req.body.creneaux) || '').split(',').map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(x)).slice(0, 6);
+    if (!creneaux.length) return res.redirect(303, retour + '?c=autre');
+    // Un créneau déjà proposé par l'autre partie : les horaires concordent.
+    const commun = creneaux.find((x) => (d.tour.creneaux || []).indexOf(x) > -1);
+    entree = { de: t.partie, type: commun ? 'choix' : 'proposition', creneaux: commun ? [commun] : creneaux, note: note };
+    if (commun) d.accord = commun;
+  } else {
+    const creneau = (d.tour.creneaux || [])[Number(v)];
+    if (!creneau) return res.redirect(303, retour);
+    entree = { de: t.partie, type: 'choix', creneaux: [creneau], note: note };
+    d.accord = creneau;
+  }
+  d.tour.repondu = true;
+  const qui = pers[t.partie]; const nomQui = qui ? nomComplet(qui) : (t.partie === 'vendeur' ? 'Le propriétaire' : 'L’acquéreur');
+  const lisibles = entree.creneaux.map(creneauLisible).join(', ');
+  noterVisite(db, d, Object.assign({ partie: t.partie, texteConversation: (entree.type === 'choix' ? 'Visite « ' + (bien.titre || 'bien') + ' » : a choisi ' : 'Visite « ' + (bien.titre || 'bien') + ' » : propose ') + lisibles + (note ? ' — « ' + note + ' »' : '') }, entree));
+  const titreTache = entree.type === 'choix'
+    ? 'Horaires calés : ' + nomQui + ' a choisi ' + lisibles + ' — confirmez la visite (« ' + (bien.titre || 'bien') + ' »)'
+    : nomQui + ' propose d’autres créneaux : ' + lisibles + ' — à transmettre ' + (t.partie === 'vendeur' ? 'à l’acquéreur' : 'au propriétaire') + ' (« ' + (bien.titre || 'bien') + ' »)';
+  db.tasks.filter((x) => x.demandeId === d.id && x.sousType === 'calage' && x.statut === 'en_attente').forEach((x) => { x.statut = 'terminee'; x.traiteeAt = nowISO(); });
+  creerTacheDemande(db, d, titreTache); db.tasks[db.tasks.length - 1].sousType = 'calage';
+  logActivite(db, { leadId: qui ? qui.id : null, bienId: bien.id, type: 'visite_reponse', auteur: nomQui });
   writeDb(db);
   if (mailer) {
-    const lien = originOf(req) + '/crm.html#/demande/srv-' + d.id;
-    const dest = emailsAgence(db, p || {});
-    if (dest.length) mailer.sendMail({ from: '"Seecret" <' + FROM_EMAIL + '>', to: dest, subject: (c.aucun ? 'Visite : le propriétaire propose d’autres créneaux · ' : 'Visite : créneau choisi · ') + (bien.titre || ''),
-      html: emailTexteLibreHtml(escHtml(titre) + '.' + (note ? '<br><br>Son message : « ' + escHtml(note) + ' »' : '') + '<br><br><a href="' + lien + '" style="color:#141210">Ouvrir la demande dans le CRM</a>') }).catch((err) => console.error('[visite] email agent échoué :', err.message));
+    const dest = emailsAgence(db, pers.vendeur || pers.acheteur || {});
+    if (dest.length) mailer.sendMail({ from: '"Seecret" <' + FROM_EMAIL + '>', to: dest, subject: (entree.type === 'choix' ? 'Visite : horaires calés · ' : 'Visite : nouveaux créneaux · ') + (bien.titre || ''),
+      html: emailTexteLibreHtml(escHtml(titreTache) + '.' + (note ? '<br><br>Son mot : « ' + escHtml(note) + ' »' : '') + '<br><br><a href="' + originOf(req) + '/crm.html#/demande/srv-' + d.id + '" style="color:#141210">Ouvrir la visite dans le CRM</a>') }).catch((err) => console.error('[visite] email agent échoué :', err.message));
   }
-  res.redirect(303, '/visite/choix/' + encodeURIComponent(c.jeton));
+  res.redirect(303, retour);
 });
 
-app.post('/api/demandes/:id/message-proprio', requireAdmin, async (req, res) => {
+// L'agent envoie l'étape suivante (au vendeur ou à l'acheteur) : message relu,
+// créneaux en boutons. La réponse revient dans le fil.
+app.post('/api/demandes/:id/visite-envoyer', requireAdmin, async (req, res) => {
   const db = readDb();
   const d = db.demandes.find((x) => x.id === req.params.id && x.type === 'visite');
   if (!d) return res.status(404).json({ error: 'Demande introuvable' });
-  const bien = db.biens.find((x) => x.id === d.bienId); const p = proprioDuBien(db, bien);
-  if (!p || !p.email) return res.status(400).json({ error: 'Le propriétaire n’a pas d’email enregistré.' });
+  const etape = prochaineEtapeVisite(db, d);
+  const partie = (req.body && req.body.partie) === 'acheteur' ? 'acheteur' : (req.body && req.body.partie) === 'vendeur' ? 'vendeur' : (etape && etape.partie) || 'vendeur';
+  const canal = (req.body && req.body.canal) === 'whatsapp' ? 'whatsapp' : 'email';
+  const pers = personnesVisite(db, d); const p = pers[partie]; const bien = pers.bien || {};
+  if (!p) return res.status(400).json({ error: partie === 'vendeur' ? 'Ce bien n’a pas de propriétaire enregistré.' : 'Acquéreur introuvable.' });
+  const creneaux = (etape && etape.partie === partie && etape.creneaux) || (partie === 'vendeur' ? d.creneaux : []) || [];
+  if (!creneaux.length) return res.status(400).json({ error: 'Aucun créneau à proposer.' });
   const texte = String((req.body && req.body.texte) || '').trim().slice(0, 4000);
   if (texte.length < 10) return res.status(400).json({ error: 'Le message est vide.' });
-  if (!mailer) return res.status(503).json({ error: 'Envoi d’email non configuré.' });
+  const liens = liensVisite(originOf(req), d, partie, creneaux);
   const auteur = nomComplet(req.lead) || DEFAULT_AGENT_NOM;
-  try {
-    await mailer.sendMail({ from: '"' + auteur.replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', to: p.email, replyTo: CONTACT_EMAIL,
-      subject: 'Demande de visite · ' + (bien.titre || 'votre bien'), html: emailTexteLibre(texte, (d.creneaux || []).length ? liensChoixProprio(originOf(req), d) : null) });
-  } catch (err) { return res.status(502).json({ error: 'Email non envoyé : ' + err.message }); }
-  d.messageProprio = { texte: texte, envoyeLe: nowISO(), par: auteur };
-  db.tasks.filter((t) => t.demandeId === d.id && t.sousType === 'message_proprio' && t.statut === 'en_attente').forEach((t) => { t.statut = 'terminee'; t.traiteeAt = nowISO(); });
+  if (canal === 'email') {
+    if (!p.email) return res.status(400).json({ error: 'Pas d’email enregistré pour ' + nomComplet(p) + '.' });
+    if (!mailer) return res.status(503).json({ error: 'Envoi d’email non configuré.' });
+    try {
+      await mailer.sendMail({ from: '"' + auteur.replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', to: p.email, replyTo: CONTACT_EMAIL,
+        subject: (partie === 'vendeur' ? 'Demande de visite · ' : 'Votre visite · ') + (bien.titre || 'Seecret'), html: emailTexteLibre(texte, liens) });
+    } catch (err) { return res.status(502).json({ error: 'Email non envoyé : ' + err.message }); }
+  }
+  d.tour = { partie: partie, creneaux: creneaux, envoyeLe: nowISO(), par: auteur, canal: canal, repondu: false, texte: texte };
+  d.accord = null;
+  if (partie === 'vendeur') d.messageProprio = { texte: texte, envoyeLe: nowISO(), par: auteur };
+  noterVisite(db, d, { de: 'agent', type: 'envoi', partie: partie, creneaux: creneaux, canal: canal, par: auteur,
+    texteConversation: 'Visite « ' + (bien.titre || 'bien') + ' » : créneaux envoyés par ' + (canal === 'email' ? 'email' : 'WhatsApp') + ' (' + creneaux.map(creneauLisible).join(', ') + ')' });
+  db.tasks.filter((x) => x.demandeId === d.id && (x.sousType === 'message_proprio' || x.sousType === 'calage') && x.statut === 'en_attente').forEach((x) => { x.statut = 'terminee'; x.traiteeAt = nowISO(); });
+  if (partie === 'acheteur') {
+    db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
+    db.notifications.push({ id: uid('ntf'), leadId: p.id, email: p.email || '', titre: 'Visite : choisissez votre créneau', message: 'Le propriétaire de « ' + (bien.titre || 'ce bien') + ' » propose : ' + creneaux.map(creneauLisible).join(', ') + '. Répondez depuis l’email reçu ou ce lien : ' + liens.creneaux[0].url.split('?')[0], lien: liens.creneaux[0].url.split('?')[0], lue: false, cree: nowISO() });
+  }
   logActivite(db, { leadId: p.id, bienId: bien.id, type: 'visite_proprio_prevenu', auteur: auteur });
   writeDb(db);
-  res.json({ ok: true, messageProprio: d.messageProprio });
+  res.json({ ok: true, whatsapp: canal === 'whatsapp' ? { tel: String(p.tel || '').replace(/\D/g, '').replace(/^0/, '33'), texte: texteWhatsappVisite(texte, liens) } : null });
 });
 
 app.patch('/api/demandes/:id', requireAdmin, (req, res) => {
@@ -8933,6 +9050,16 @@ app.post('/api/demandes/:id/decision', requireAdmin, async (req, res) => {
       lien: lien
     });
     logActivite(db, { leadId: lead ? lead.id : null, bienId: d.bienId, type: 'visite_confirmee', auteur: 'Agent' });
+    // Le propriétaire est prévenu aussi (date et heure, sans l'identité de l'acquéreur).
+    const proprioRdv = proprioDuBien(db, bienVisite);
+    if (proprioRdv && proprioRdv.email && mailer) {
+      mailer.sendMail({ from: '"' + (nomComplet(req.lead) || DEFAULT_AGENT_NOM).replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', to: proprioRdv.email, replyTo: CONTACT_EMAIL,
+        subject: 'Visite confirmée · ' + (bienVisite.titre || 'votre bien'),
+        html: emailTexteLibre('Bonjour' + (appelPersonne(proprioRdv) ? ' ' + appelPersonne(proprioRdv) : '') + ',\n\nLa visite de votre bien « ' + (bienVisite.titre || 'votre bien') + ' » est confirmée le ' + quand + '.\n\nJe reste disponible si vous avez la moindre question.\n\nBien à vous,\n' + (nomComplet(req.lead) || DEFAULT_AGENT_NOM) + '\nSeecret') }).catch((err) => console.error('[visite] email propriétaire échoué :', err.message));
+    }
+    noterVisite(db, d, { de: 'agent', type: 'confirmation', creneaux: [date + 'T' + heure], par: nomComplet(req.lead) || 'Agent', partie: 'acheteur', texteConversation: 'Visite « ' + (bienVisite.titre || 'bien') + ' » confirmée le ' + quand });
+    if (proprioRdv) { db.messages.push({ id: uid('msg'), leadId: proprioRdv.id, de: 'visite', interne: true, demandeId: d.id, texte: 'Visite « ' + (bienVisite.titre || 'bien') + ' » confirmée le ' + quand, at: nowISO(), luAgence: true }); }
+    db.tasks.filter((x) => x.demandeId === d.id && x.statut === 'en_attente').forEach((x) => { x.statut = 'terminee'; x.traiteeAt = nowISO(); });
     writeDb(db);
     return res.json({ ok: true, decision: 'valider', rdv: d.rdv, tel: tel, prenom: prenom, notif: notifVisite });
   }

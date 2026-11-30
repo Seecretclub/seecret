@@ -801,3 +801,16 @@ body.se-maps-open { overflow: hidden; }
 .se-qual-confirm.danger p { color: var(--color-alert); }
 .se-qual-lien { text-decoration: none; color: inherit; flex-wrap: nowrap; }
 .se-qual-lien.urgent { box-shadow: inset 3px 0 0 var(--color-alert); }
+
+/* Calage des visites : fil des échanges */
+.se-fil { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.se-fil-ligne { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; }
+.se-fil-ligne > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.se-fil-ligne time { display: block; font-size: 11.5px; color: var(--color-taupe); margin-top: 2px; }
+.se-fil-qui { flex: 0 0 92px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-taupe); padding-top: 2px; }
+.se-fil-ligne.de-agent .se-fil-qui { color: var(--color-club-violet, #5b4b8a); }
+.se-fil-ligne.de-vendeur .se-fil-qui { color: #8a6a2f; }
+.se-fil-note { display: flex; gap: 8px; align-items: flex-start; justify-content: center; margin: 10px auto; max-width: 92%; font-size: 12.5px; color: var(--color-taupe); text-align: left; }
+.se-fil-note svg { width: 15px; height: 15px; flex: 0 0 15px; margin-top: 1px; }
+.se-fil-note a { color: inherit; text-decoration: underline; }
+@media (max-width: 480px) { .se-fil-qui { flex-basis: 74px; } }
