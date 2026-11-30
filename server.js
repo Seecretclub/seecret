@@ -231,6 +231,7 @@ function readDb() {
   db.propositions = Array.isArray(db.propositions) ? db.propositions : [];
   db.selections = Array.isArray(db.selections) ? db.selections : [];
   db.piecesEnAttente = Array.isArray(db.piecesEnAttente) ? db.piecesEnAttente : [];
+  db.agenda = Array.isArray(db.agenda) ? db.agenda : [];
   db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
   // Migration : relie chaque bien/recherche à son lead (leadId) via l'email si manquant.
   db.biens.forEach((b) => {
@@ -8797,6 +8798,110 @@ app.get('/api/demandes', requireAdmin, (req, res) => {
   res.json({ ok: true, demandes: demandes, agenceManquants: agenceManquants() });
 });
 
+// ---- Planning : rendez-vous de l'agence et synchronisation iPhone (iCloud) ----
+const agendaIcloud = require('./agenda-icloud');
+const TYPES_RDV = { visite: 'Visite', rdv: 'Rendez-vous', appel: 'Appel', autre: 'Autre' };
+let AGENDA_OCCUPES = [];
+let SYNC_EN_COURS = false; let SYNC_RELANCE = false; let SYNC_MINUTEUR = null;
+function rdvPropre(body, base) {
+  const b = body || {}; const r = Object.assign({}, base || {});
+  if (typeof b.titre === 'string') r.titre = b.titre.trim().slice(0, 160);
+  if (TYPES_RDV[b.type]) r.type = b.type;
+  const re = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+  if (typeof b.debut === 'string' && re.test(b.debut)) r.debut = b.debut;
+  if (typeof b.fin === 'string' && re.test(b.fin)) r.fin = b.fin;
+  if (r.debut && (!r.fin || r.fin <= r.debut)) r.fin = agendaIcloud.ajouterMinutes(r.debut, 60);
+  ['lieu', 'notes'].forEach((k) => { if (typeof b[k] === 'string') r[k] = b[k].slice(0, k === 'notes' ? 4000 : 300); });
+  ['leadId', 'bienId'].forEach((k) => { if (b[k] !== undefined) r[k] = b[k] ? String(b[k]).slice(0, 60) : null; });
+  if (b.rappelMin !== undefined) r.rappelMin = Math.max(0, Math.min(10080, Number(b.rappelMin) || 0));
+  return r;
+}
+function evenementsCrm(db) {
+  const evs = (db.agenda || []).filter((a) => !a.supprime && a.debut).map((a) => ({ uid: a.uid, titre: a.titre, debut: a.debut, fin: a.fin, lieu: a.lieu, notes: a.notes, rappelMin: a.rappelMin, modifie: a.modifie, pilote: 'deux_sens' }));
+  (db.demandes || []).filter((d) => d.type === 'visite' && d.rdv && d.rdv.date).forEach((d) => {
+    const b = db.biens.find((x) => x.id === d.bienId) || {}; const ach = db.leads.find((l) => l.id === d.leadId); const pro = proprioDuBien(db, b);
+    const debut = d.rdv.date + 'T' + d.rdv.heure;
+    evs.push({ uid: 'visite-' + d.id + '@seecret.fr', titre: 'Visite · ' + (b.titre || 'bien') + (ach ? ' · ' + nomComplet(ach) : ''), debut: debut, fin: agendaIcloud.ajouterMinutes(debut, 60),
+      lieu: [b.adresse, [b.codePostal, b.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+      notes: 'Acquéreur : ' + (ach ? nomComplet(ach) + (ach.tel ? ' · ' + ach.tel : '') : '—') + '\nPropriétaire : ' + (pro ? nomComplet(pro) + (pro.tel ? ' · ' + pro.tel : '') : '—') + '\nVisite confirmée par le CRM Seecret : à déplacer depuis le CRM (l’acquéreur et le propriétaire sont prévenus).',
+      rappelMin: 60, modifie: d.rdv.confirmeLe, pilote: 'crm' });
+  });
+  return evs;
+}
+async function synchroniserAgenda() {
+  if (!agendaIcloud.configIcloud()) return;
+  if (SYNC_EN_COURS) { SYNC_RELANCE = true; return; }
+  SYNC_EN_COURS = true;
+  try {
+    const db = readDb();
+    db.agenda = Array.isArray(db.agenda) ? db.agenda : [];
+    const memo = (db.agendaMemo && typeof db.agendaMemo === 'object') ? db.agendaMemo : {};
+    let change = false;
+    const r = await agendaIcloud.synchroniser({
+      evenementsCrm: evenementsCrm(db), memo: memo, journal: (m) => console.error(m),
+      appliquer: (ch) => {
+        const suivis = [];
+        ch.nouveaux.forEach((ev) => {
+          if (ev.repete) return; // les rendez-vous répétés restent sur l'iPhone
+          db.agenda.push({ id: uid('rdv'), uid: ev.uid, titre: ev.titre || 'Rendez-vous', type: 'rdv', debut: ev.debut, fin: ev.fin, lieu: ev.lieu, notes: ev.notes, rappelMin: ev.rappelMin, leadId: null, bienId: null, source: 'iphone', cree: nowISO(), modifie: nowISO() });
+          suivis.push({ uid: ev.uid, href: ev.href, etag: ev.etag }); change = true;
+        });
+        ch.modifies.forEach((ev) => {
+          const a = db.agenda.find((x) => x.uid === ev.uid); if (!a) return;
+          Object.assign(a, { titre: ev.titre || a.titre, debut: ev.debut, fin: ev.fin, lieu: ev.lieu, notes: ev.notes, rappelMin: ev.rappelMin, modifie: nowISO(), modifieSur: 'iphone' });
+          suivis.push({ uid: ev.uid, href: ev.href, etag: ev.etag }); change = true;
+        });
+        ch.supprimes.forEach((u) => { const a = db.agenda.find((x) => x.uid === u); if (a && !a.supprime) { a.supprime = true; a.supprimeLe = nowISO(); a.supprimeSur = 'iphone'; change = true; } delete memo.objets[u]; });
+        return { suivis: suivis, ignorer: ch.modifies.map((x) => x.uid) };
+      }
+    });
+    if (r.occupes) AGENDA_OCCUPES = r.occupes;
+    db.agendaMemo = r.memo || memo;
+    writeDb(db);
+  } catch (e) { console.error('[agenda]', e.message); }
+  SYNC_EN_COURS = false;
+  if (SYNC_RELANCE) { SYNC_RELANCE = false; setTimeout(synchroniserAgenda, 1000); }
+}
+function planifierSyncAgenda() { clearTimeout(SYNC_MINUTEUR); SYNC_MINUTEUR = setTimeout(() => { synchroniserAgenda().catch(() => {}); }, 4000); }
+setInterval(() => { synchroniserAgenda().catch(() => {}); }, 5 * 60 * 1000);
+setTimeout(() => { synchroniserAgenda().catch(() => {}); }, 15000);
+
+app.get('/api/agenda', requireAdmin, (req, res) => {
+  const db = readDb();
+  res.json({ ok: true, types: TYPES_RDV, evenements: (db.agenda || []).filter((a) => !a.supprime), occupes: AGENDA_OCCUPES, sync: agendaIcloud.etatSync() });
+});
+app.post('/api/agenda', requireAdmin, (req, res) => {
+  const db = readDb(); db.agenda = Array.isArray(db.agenda) ? db.agenda : [];
+  const r = rdvPropre(req.body, { type: 'rdv', titre: '', lieu: '', notes: '', rappelMin: 30, leadId: null, bienId: null });
+  if (!r.debut) return res.status(400).json({ error: 'Indiquez la date et l’heure.' });
+  if (!r.titre) r.titre = TYPES_RDV[r.type] || 'Rendez-vous';
+  const id = uid('rdv');
+  Object.assign(r, { id: id, uid: id + '@seecret.fr', source: 'crm', par: nomComplet(req.lead), cree: nowISO(), modifie: nowISO() });
+  db.agenda.push(r);
+  if (r.leadId) logActivite(db, { leadId: r.leadId, bienId: r.bienId, type: 'rdv_planifie', auteur: nomComplet(req.lead) });
+  writeDb(db); planifierSyncAgenda();
+  res.json({ ok: true, rdv: r });
+});
+app.patch('/api/agenda/:id', requireAdmin, (req, res) => {
+  const db = readDb(); const a = (db.agenda || []).find((x) => x.id === req.params.id && !x.supprime);
+  if (!a) return res.status(404).json({ error: 'Rendez-vous introuvable' });
+  Object.assign(a, rdvPropre(req.body, a), { modifie: nowISO(), modifieSur: 'crm' });
+  writeDb(db); planifierSyncAgenda();
+  res.json({ ok: true, rdv: a });
+});
+app.delete('/api/agenda/:id', requireAdmin, (req, res) => {
+  const db = readDb(); const a = (db.agenda || []).find((x) => x.id === req.params.id && !x.supprime);
+  if (!a) return res.status(404).json({ error: 'Rendez-vous introuvable' });
+  a.supprime = true; a.supprimeLe = nowISO(); a.supprimePar = nomComplet(req.lead);
+  writeDb(db); planifierSyncAgenda();
+  res.json({ ok: true });
+});
+app.post('/api/agenda/synchroniser', requireAdmin, async (req, res) => {
+  if (!agendaIcloud.configIcloud()) return res.status(400).json({ error: 'Calendrier iPhone non connecté.', sync: agendaIcloud.etatSync() });
+  await synchroniserAgenda();
+  res.json({ ok: true, sync: agendaIcloud.etatSync() });
+});
+
 // Page publique (sans compte) où le vendeur ou l'acheteur répond. Le lien de
 // l'email ouvre une page de confirmation (un GET ne change rien : certains
 // antivirus de messagerie ouvrent les liens tout seuls) ; le bouton confirme.
@@ -9097,6 +9202,7 @@ app.post('/api/demandes/:id/decision', requireAdmin, async (req, res) => {
     if (proprioRdv) { db.messages.push({ id: uid('msg'), leadId: proprioRdv.id, de: 'visite', interne: true, demandeId: d.id, texte: 'Visite « ' + (bienVisite.titre || 'bien') + ' » confirmée le ' + quand, at: nowISO(), luAgence: true }); }
     db.tasks.filter((x) => x.demandeId === d.id && x.statut === 'en_attente').forEach((x) => { x.statut = 'terminee'; x.traiteeAt = nowISO(); });
     writeDb(db);
+    planifierSyncAgenda();
     return res.json({ ok: true, decision: 'valider', rdv: d.rdv, tel: tel, prenom: prenom, notif: notifVisite });
   }
 

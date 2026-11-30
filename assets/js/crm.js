@@ -6481,7 +6481,7 @@
   // Planning des visites : semaine en grille horaire (ordinateur), jour par
   // jour (téléphone). Visites confirmées, horaires calés à confirmer, et
   // créneaux encore en discussion (en clair). Un clic ouvre la visite.
-  const PL_H0 = 8, PL_H1 = 21, PL_PAS = 44; // de 8 h à 21 h, 44 px par heure
+  const PL_H0 = 8, PL_H1 = 21, PL_PAS = 60; // de 8 h à 21 h, 60 px par heure
   function lundiDe(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); const j = (x.getDay() + 6) % 7; x.setDate(x.getDate() - j); return x; }
   function isoJour(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function evenementsPlanning() {
@@ -6498,17 +6498,74 @@
     });
     return ev.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
   }
-  const PL_SORTE = { confirmee: 'Confirmée', calee: 'Horaires calés, à confirmer', discussion: 'Créneau en discussion' };
+  let AGENDA = null; let AGENDA_AT = 0; let AGENDA_CHARGE = false;
+  async function chargerAgenda(force) {
+    if (AGENDA_CHARGE || (!force && AGENDA && Date.now() - AGENDA_AT < 60000)) return;
+    AGENDA_CHARGE = true;
+    try { const r = await fetch('/api/agenda'); if (r.ok) { AGENDA = await r.json(); AGENDA_AT = Date.now(); } } catch (e) { /* hors ligne */ }
+    AGENDA_CHARGE = false;
+    if (['visites', 'reglages'].indexOf(parseRoute().name) > -1) render();
+  }
+  const TYPE_RDV_FR = { visite: 'Visite', rdv: 'Rendez-vous', appel: 'Appel', autre: 'Autre' };
+  function evenementsAgenda() {
+    chargerAgenda();
+    if (!AGENDA) return [];
+    const ev = (AGENDA.evenements || []).map((a) => ({ jour: a.debut.slice(0, 10), heure: a.debut.slice(11, 16), fin: (a.fin || '').slice(11, 16), sorte: 'rdv-' + (a.type || 'rdv'), titre: a.titre, qui: (TYPE_RDV_FR[a.type] || 'Rendez-vous') + (a.lieu ? ' · ' + a.lieu : '') + (a.source === 'iphone' ? ' · iPhone' : ''), rdv: a }));
+    (AGENDA.occupes || []).forEach((o) => ev.push({ jour: o.debut.slice(0, 10), heure: o.debut.slice(11, 16), fin: (o.fin || '').slice(11, 16), sorte: 'occupe', titre: o.titre || 'Occupé', qui: 'Occupé' + (o.calendrier ? ' · ' + o.calendrier : '') }));
+    return ev;
+  }
+  function carteCalendrierIphone() {
+    chargerAgenda();
+    const sy = AGENDA && AGENDA.sync;
+    if (sy && sy.configure) {
+      return '<div class="se-card"><h3>Calendrier iPhone</h3>' +
+        (sy.ok ? '<p class="se-muted" style="color:var(--color-ok)">Relié. Calendrier « ' + esc(sy.calendrier || 'Seecret') + ' » synchronisé' + (sy.derniere ? ' à ' + new Date(sy.derniere).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (sy.autres ? ' · ' + sy.autres + ' autre(s) calendrier(s) lus pour les créneaux occupés' : '') + '.</p>'
+          : '<p class="se-muted" style="color:var(--color-alert)">' + (sy.derniere ? 'Erreur : ' + esc(sy.erreur || 'inconnue') : 'Première synchronisation en cours…') + '</p>') +
+        '<p class="se-hint">Synchronisation automatique toutes les 5 minutes et à chaque changement.</p>' +
+        '<button class="se-btn ghost sm" style="margin-top:8px" data-act="agenda-sync">Synchroniser maintenant</button></div>';
+    }
+    return '<div class="se-card"><h3>Calendrier iPhone</h3><p class="se-muted">Reliez le planning à votre iPhone : vos visites et rendez-vous arrivent dans un calendrier « Seecret », et ce que vous y créez ou déplacez sur l’iPhone revient ici.</p>' +
+      '<ol class="se-etapes"><li>Sur <b>appleid.apple.com</b> : Connexion et sécurité → Mots de passe pour application → « + », nommez-le « Seecret CRM », copiez le mot de passe affiché.</li>' +
+      '<li>Dans <b>Railway</b>, onglet Variables du site : ajoutez <code>ICLOUD_EMAIL</code> (votre identifiant Apple) et <code>ICLOUD_MOT_DE_PASSE_APP</code> (le mot de passe copié). Ne l’envoyez à personne d’autre.</li>' +
+      '<li>Après le redéploiement, revenez ici : la synchronisation démarre seule. Sur l’iPhone, le calendrier « Seecret » apparaît dans Calendrier → Calendriers.</li></ol>' +
+      '<p class="se-hint">Ce mot de passe se révoque à tout moment sur la même page Apple.</p></div>';
+  }
+  function rdvModal(a) {
+    const x = a || {}; const debut = x.debut || (state.__plJour || new Date().toISOString().slice(0, 10)) + 'T10:00'; const fin = x.fin || debut.slice(0, 11) + '11:00';
+    const clients = (state.clients || []).filter((c) => c.serverId && !c.archive).slice().sort((p, q) => nomClient(p).localeCompare(nomClient(q)));
+    const biensL = (state.biensServeur || []).filter((b) => !b.archive);
+    const opt = (v, l, sel) => '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(l) + '</option>';
+    return '<h3>' + (x.id ? 'Rendez-vous' : 'Nouveau rendez-vous') + '</h3>' + (x.source === 'iphone' ? '<p class="se-hint">Créé sur l’iPhone.</p>' : '') +
+      '<form data-form="rdv" data-id="' + esc(x.id || '') + '">' +
+        '<div class="se-form-grid">' +
+          '<div class="se-field full"><label>Titre</label><input class="se-input" name="titre" required maxlength="160" value="' + esc(x.titre || '') + '" placeholder="Rendez-vous estimation, notaire, appel…"/></div>' +
+          '<div class="se-field"><label>Type</label><select class="se-select" name="type">' + Object.keys(TYPE_RDV_FR).map((k) => opt(k, TYPE_RDV_FR[k], (x.type || 'rdv') === k)).join('') + '</select></div>' +
+          '<div class="se-field"><label>Rappel</label><select class="se-select" name="rappelMin">' + [[0, 'Aucun'], [10, '10 min avant'], [30, '30 min avant'], [60, '1 h avant'], [120, '2 h avant'], [1440, 'La veille']].map((r) => opt(r[0], r[1], Number(x.rappelMin == null ? 30 : x.rappelMin) === r[0])).join('') + '</select></div>' +
+          '<div class="se-field"><label>Date</label><input class="se-input" type="date" name="date" required value="' + esc(debut.slice(0, 10)) + '"/></div>' +
+          '<div class="se-field"><label>Début</label><input class="se-input" type="time" name="hdebut" required step="300" value="' + esc(debut.slice(11, 16)) + '"/></div>' +
+          '<div class="se-field"><label>Fin</label><input class="se-input" type="time" name="hfin" step="300" value="' + esc(fin.slice(11, 16)) + '"/></div>' +
+          '<div class="se-field full"><label>Lieu</label><input class="se-input" name="lieu" maxlength="300" value="' + esc(x.lieu || '') + '" placeholder="Adresse, visio, téléphone…"/></div>' +
+          '<div class="se-field"><label>Client lié</label><select class="se-select" name="leadId">' + opt('', '—', !x.leadId) + clients.map((c) => opt(c.serverId, nomClient(c), x.leadId === c.serverId)).join('') + '</select></div>' +
+          '<div class="se-field"><label>Bien lié</label><select class="se-select" name="bienId">' + opt('', '—', !x.bienId) + biensL.map((b) => opt(b.serverId, b.titre || b.adresse || 'Bien', x.bienId === b.serverId)).join('') + '</select></div>' +
+          '<div class="se-field full"><label>Notes</label><textarea class="se-textarea" name="notes" maxlength="4000" style="min-height:80px">' + esc(x.notes || '') + '</textarea></div>' +
+        '</div>' +
+        '<div class="se-modal-foot">' + (x.id ? (state.__rdvSuppr === x.id ? '<button class="se-btn danger" type="button" data-act="rdv-supprimer" data-id="' + esc(x.id) + '">Confirmer la suppression</button>' : '<button class="se-btn danger ghost" type="button" data-act="rdv-suppr-armer" data-id="' + esc(x.id) + '">Supprimer</button>') : '') +
+          '<button class="se-btn ghost" type="button" data-act="modal-close">Annuler</button><button class="se-btn" type="submit">Enregistrer</button></div>' +
+      '</form>';
+  }
+  const PL_SORTE = { confirmee: 'Visite confirmée', calee: 'Horaires calés, à confirmer', discussion: 'Créneau en discussion', 'rdv-rdv': 'Rendez-vous', 'rdv-appel': 'Appel', 'rdv-autre': 'Autre', 'rdv-visite': 'Visite', occupe: 'Occupé (autre calendrier)' };
   function carteEvenement(e, style) {
-    return '<a class="pl-ev pl-' + e.sorte + '" href="#/demande/' + esc(e.demande.id) + '"' + (style ? ' style="' + style + '"' : '') + ' title="' + esc(PL_SORTE[e.sorte] + ' · ' + e.titre) + '">' +
-      '<b>' + esc(e.heure.replace(':', ' h ')) + '</b><span>' + esc(e.titre) + '</span><small>' + esc(e.qui) + (e.sorte !== 'confirmee' ? ' · ' + (e.sorte === 'calee' ? 'à confirmer' : 'en discussion') : '') + '</small></a>';
+    const lien = e.demande ? ' href="#/demande/' + esc(e.demande.id) + '"' : e.rdv ? ' href="#" data-act="rdv-ouvrir" data-id="' + esc(e.rdv.id) + '"' : '';
+    const sousTitre = e.demande ? esc(e.qui) + (e.sorte !== 'confirmee' ? ' · ' + (e.sorte === 'calee' ? 'à confirmer' : 'en discussion') : '') : esc(e.qui);
+    return '<' + (lien ? 'a' : 'div') + ' class="pl-ev pl-' + e.sorte + '"' + lien + (style ? ' style="' + style + '"' : '') + ' title="' + esc((PL_SORTE[e.sorte] || '') + ' · ' + e.titre) + '">' +
+      '<b>' + esc(Number(e.heure.slice(0, 2)) + ' h ' + e.heure.slice(3)) + (e.fin ? '–' + esc(Number(e.fin.slice(0, 2)) + ' h ' + e.fin.slice(3)) : '') + '</b><span>' + esc(e.titre) + '</span><small>' + sousTitre + '</small></' + (lien ? 'a' : 'div') + '>';
   }
   function viewVisites() {
     const debut = state.__plDebut ? new Date(state.__plDebut + 'T00:00:00') : lundiDe(new Date());
     const jours = Array.from({ length: 7 }, (_, i) => { const d = new Date(debut); d.setDate(d.getDate() + i); return d; });
     const auj = isoJour(new Date());
     const jourSel = state.__plJour && jours.some((d) => isoJour(d) === state.__plJour) ? state.__plJour : (jours.some((d) => isoJour(d) === auj) ? auj : isoJour(jours[0]));
-    const tous = evenementsPlanning();
+    const tous = evenementsPlanning().concat(evenementsAgenda()).sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
     const deLaSemaine = tous.filter((e) => e.jour >= isoJour(jours[0]) && e.jour <= isoJour(jours[6]));
     const JN = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
     const titreSemaine = jours[0].toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' – ' + jours[6].toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -6519,8 +6576,9 @@
       jours.map((d) => {
         const evs = deLaSemaine.filter((e) => e.jour === isoJour(d));
         return '<div class="pl-col' + (isoJour(d) === auj ? ' auj' : '') + '">' + evs.map((e) => {
-          const [h, m] = e.heure.split(':').map(Number); const y = Math.max(0, Math.min((PL_H1 - PL_H0) * PL_PAS - 40, ((h - PL_H0) + m / 60) * PL_PAS));
-          return carteEvenement(e, 'top:' + y + 'px');
+          const [h, m] = e.heure.split(':').map(Number); const y = Math.max(0, Math.min((PL_H1 - PL_H0) * PL_PAS - 54, ((h - PL_H0) + m / 60) * PL_PAS));
+          let h2 = 54; if (e.fin) { const [fh, fm] = e.fin.split(':').map(Number); h2 = Math.max(54, ((fh + fm / 60) - (h + m / 60)) * PL_PAS - 2); }
+          return carteEvenement(e, 'top:' + y + 'px;height:' + Math.min(h2, (PL_H1 - PL_H0) * PL_PAS - y) + 'px');
         }).join('') + '</div>';
       }).join('') + '</div></div>';
     // Jour par jour (téléphone)
@@ -6529,9 +6587,15 @@
     const liste = '<div class="pl-liste">' + (duJour.length ? duJour.map((e) => carteEvenement(e)).join('') : '<p class="se-muted">Aucune visite ce jour-là.</p>') + '</div>';
     const aCaler = (state.demandes || []).filter((d) => d.type === 'visite' && d.statut === 'nouvelle' && !d.rdv);
     const etatCalage = (d) => d.accord ? 'Horaires calés : ' + (d.accordLisible || '') + ' · à confirmer' : d.etape && d.etape.action === 'attente' ? 'En attente ' + (d.etape.partie === 'vendeur' ? 'du propriétaire' : 'de l’acquéreur') + ' depuis le ' + dFR(d.etape.envoyeLe) : 'Créneaux à envoyer ' + (d.etape && d.etape.partie === 'acheteur' ? 'à l’acquéreur' : 'au propriétaire');
-    return head('Suivi', 'Planning des visites', deLaSemaine.filter((e) => e.sorte === 'confirmee').length + ' visite(s) confirmée(s) cette semaine.') +
+    const sy = AGENDA && AGENDA.sync;
+    const etatSync = !sy ? '' : sy.configure
+      ? (sy.ok ? '<span class="se-hint">iPhone synchronisé ' + (sy.derniere ? 'à ' + new Date(sy.derniere).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + '</span>' : '<span class="se-hint" style="color:var(--color-alert)">Synchro iPhone en erreur : ' + esc(sy.erreur || '') + '</span>') +
+        '<button class="se-btn ghost sm" data-act="agenda-sync">Synchroniser</button>'
+      : '<a class="se-hint" href="#/reglages" style="color:inherit">iPhone non relié · Réglages</a>';
+    return head('Suivi', 'Planning', deLaSemaine.filter((e) => e.sorte === 'confirmee').length + ' visite(s) confirmée(s) et ' + deLaSemaine.filter((e) => /^rdv-/.test(e.sorte)).length + ' rendez-vous cette semaine.',
+        '<div class="se-row" style="gap:8px;flex-wrap:wrap;align-items:center">' + etatSync + '<button class="se-btn sm" data-act="rdv-nouveau">' + ICONS.plus + ' Nouveau rendez-vous</button></div>') +
       '<div class="se-card pad-sm pl-nav"><button class="se-btn ghost sm" data-act="planning-semaine" data-id="-1" aria-label="Semaine précédente">‹</button><b>' + esc(titreSemaine) + '</b><button class="se-btn ghost sm" data-act="planning-semaine" data-id="1" aria-label="Semaine suivante">›</button><button class="se-btn ghost sm" data-act="planning-semaine" data-id="0">Aujourd’hui</button>' +
-        '<span class="pl-legende"><i class="pl-confirmee"></i>Confirmée <i class="pl-calee"></i>À confirmer <i class="pl-discussion"></i>En discussion</span></div>' +
+        '<span class="pl-legende"><i class="pl-confirmee"></i>Visite <i class="pl-calee"></i>À confirmer <i class="pl-discussion"></i>En discussion <i class="pl-rdv-rdv"></i>Rendez-vous <i class="pl-occupe"></i>Occupé</span></div>' +
       '<div class="se-card pl-semaine">' + grille + '</div>' +
       '<div class="se-card pl-jourvue">' + bande + liste + '</div>' +
       '<div class="se-card" style="margin-top:18px"><h3>Visites à caler (' + aCaler.length + ')</h3>' +
@@ -7156,6 +7220,7 @@
           '</div><button class="se-btn" type="submit" style="margin-top:16px">Enregistrer</button>' +
         '</form>' +
         '<div class="se-grid" style="gap:18px">' +
+          carteCalendrierIphone() +
           '<div class="se-card"><h3>Données</h3><p class="se-muted">Exports des fiches affichées dans le CRM. Les données sont enregistrées sur le serveur.</p>' +
             '<div class="se-grid" style="margin-top:12px;gap:8px">' +
               '<button class="se-btn ghost block" data-act="export-clients">Exporter les clients (CSV)</button>' +
@@ -7834,6 +7899,20 @@
       render();
     },
     'planning-jour': (el, id) => { state.__plJour = id; render(); },
+    'rdv-nouveau': () => { state.__rdvSuppr = ''; modal = rdvModal(null); render(); },
+    'rdv-ouvrir': (el, id) => { const a = AGENDA && (AGENDA.evenements || []).find((x) => x.id === id); if (a) { state.__rdvSuppr = ''; modal = rdvModal(a); render(); } },
+    'rdv-suppr-armer': (el, id) => { state.__rdvSuppr = id; const a = AGENDA && (AGENDA.evenements || []).find((x) => x.id === id); modal = rdvModal(a); render(); },
+    'rdv-supprimer': async (el, id) => {
+      el.disabled = true;
+      try { const r = await fetch('/api/agenda/' + encodeURIComponent(id), { method: 'DELETE' }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Suppression impossible'); modal = null; await chargerAgenda(true); render(); toast('Rendez-vous supprimé (aussi sur l’iPhone).', 'ok'); }
+      catch (e) { el.disabled = false; toast(e.message, 'warn'); }
+    },
+    'agenda-sync': async (el) => {
+      el.disabled = true; el.textContent = 'Synchronisation…';
+      try { const r = await fetch('/api/agenda/synchroniser', { method: 'POST' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Échec'); await chargerAgenda(true); toast('Planning synchronisé avec l’iPhone.', 'ok'); }
+      catch (e) { toast(e.message, 'warn'); }
+      render();
+    },
     'refus-armer': (el, id) => { state.__refusArme = id; render(); },
     'refus-annuler': () => { state.__refusArme = ''; render(); },
     'refuser-adhesion': async (el, id) => { state.__refusArme = ''; el.disabled = true; await decisionDemande(id, 'refuser'); },
@@ -9437,6 +9516,20 @@
       if (ta) { ta.style.borderColor = ''; ta.style.borderWidth = ''; }
       modal = null;
       await decisionDemande(id, 'suspendre', motif);
+      return;
+    }
+
+    if (kind === 'rdv') {
+      const id = form.getAttribute('data-id');
+      const date = String(data.get('date') || ''); const hd = String(data.get('hdebut') || ''); const hf = String(data.get('hfin') || '');
+      const body = { titre: String(data.get('titre') || '').trim(), type: String(data.get('type') || 'rdv'), debut: date + 'T' + hd, fin: hf ? date + 'T' + hf : '', lieu: String(data.get('lieu') || ''), notes: String(data.get('notes') || ''), rappelMin: Number(data.get('rappelMin')) || 0, leadId: String(data.get('leadId') || '') || null, bienId: String(data.get('bienId') || '') || null };
+      try {
+        const r = await fetch(id ? '/api/agenda/' + encodeURIComponent(id) : '/api/agenda', { method: id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Enregistrement impossible');
+        modal = null; state.__plJour = date; await chargerAgenda(true); render();
+        toast(AGENDA && AGENDA.sync && AGENDA.sync.configure ? 'Rendez-vous enregistré. Il arrive sur l’iPhone dans quelques secondes.' : 'Rendez-vous enregistré.', 'ok');
+      } catch (e) { toast(e.message, 'warn'); }
       return;
     }
 
