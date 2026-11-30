@@ -1678,7 +1678,11 @@
     };
 
     const view = (r.name === 'messages' && r.param) ? viewThread : (views[r.name] || viewTableau);
+    // Le menu de gauche garde sa position de défilement d'un affichage à l'autre.
+    const defilants = () => Array.prototype.filter.call(document.querySelectorAll('.se-side, .se-side *'), (e) => e.scrollHeight > e.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(e).overflowY));
+    defilants().forEach((e, i) => { (state.__menuScroll = state.__menuScroll || {})[i] = e.scrollTop; });
     app().innerHTML = shell(r, view(r));
+    if (state.__menuScroll) defilants().forEach((e, i) => { if (state.__menuScroll[i]) e.scrollTop = state.__menuScroll[i]; });
     if (r.name === 'robot-radar' && state.robotShowMap) setTimeout(initRobot, 60);
     if (r.name === 'radar' && radar.vue === 'carte') setTimeout(initRadarCarte, 60);
     if (r.name === 'radar-fiche') setTimeout(initRadarFicheCarte, 60);

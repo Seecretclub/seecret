@@ -4469,6 +4469,7 @@ app.post('/api/visites', requireAuth, (req, res) => {
   if (!bienId) return res.status(400).json({ error: 'Bien requis' });
   const bien = req.db.biens.find((b) => b.id === bienId);
   if (!bien) return res.status(404).json({ error: 'Bien introuvable' });
+  if (bien.leadId === req.lead.id) return res.status(400).json({ error: 'C’est votre bien : vous ne pouvez pas en demander la visite.' });
   // Seul un bien validé et en « visite ouverte » peut être visité (pas un
   // bien sous offre ou sous compromis, retiré du catalogue membre).
   if (!bienSurPlateforme(bien)) return res.status(404).json({ error: 'Bien introuvable' });
@@ -4491,9 +4492,11 @@ app.post('/api/visites', requireAuth, (req, res) => {
   demande.note = note;
   demande.message = 'Créneaux proposés : ' + texteCreneaux + (note ? '\n' + note : '');
   demande.mandatId = mandat ? mandat.id : null;
-  noterVisite(req.db, demande, { de: 'acheteur', type: 'demande', partie: 'acheteur', creneaux: creneaux, note: note });
+  const derniereDemande = filVisite(demande).filter((x) => x.type === 'demande').pop();
+  const memes = derniereDemande && JSON.stringify(derniereDemande.creneaux) === JSON.stringify(creneaux) && (derniereDemande.note || '') === note;
+  if (!memes) noterVisite(req.db, demande, { de: 'acheteur', type: 'demande', partie: 'acheteur', creneaux: creneaux, note: note });
   // Les créneaux changent : le calage repart du début (nouvel envoi au vendeur).
-  if (!nouvelle) { demande.tour = null; demande.accord = null; }
+  if (!nouvelle && !memes) { demande.tour = null; demande.accord = null; }
   if (nouvelle && proprioDuBien(req.db, bien)) {
     creerTacheDemande(req.db, demande, 'Proposer les créneaux au propriétaire : visite demandée sur « ' + (bien.titre || 'son bien') + ' » (message prêt)');
     req.db.tasks[req.db.tasks.length - 1].sousType = 'calage';
@@ -4514,6 +4517,8 @@ app.post('/api/offres', requireAuth, (req, res) => {
   if (!bienId || !montant) return res.status(400).json({ error: 'Bien et montant requis' });
   const bien = req.db.biens.find((b) => b.id === bienId);
   if (!bien || bien.surSeecret === false) return res.status(404).json({ error: 'Bien introuvable' });
+  if (bien.leadId === req.lead.id) return res.status(400).json({ error: 'C’est votre bien : vous ne pouvez pas faire d’offre dessus.' });
+  if (bien.prix && montant < bien.prix * 0.1) return res.status(400).json({ error: 'Montant trop bas : vérifiez le chiffre saisi.' });
   if (!bienOuvertAuxVisites(bien)) {
     return res.status(409).json({ error: 'Ce bien est en avant-première : le propriétaire n’a pas encore ouvert les visites, donc pas encore les offres. Suivez-le pour être informé dès que ce sera possible.' });
   }
@@ -4522,6 +4527,17 @@ app.post('/api/offres', requireAuth, (req, res) => {
   // et l'équivalent net vendeur sont gardés pour l'agence (CRM uniquement) :
   // ils ne sont jamais renvoyés à l'acquéreur.
   const tauxOffre = tauxHonorairesPour(bien, req.lead, aVenduChezNous(req.db, req.lead));
+  // Une offre encore en attente sur ce bien est mise à jour (pas de doublon).
+  const enCours = req.db.offres.find((o) => o.leadId === req.lead.id && o.bienId === bienId && o.statut === 'en_attente');
+  if (enCours) {
+    enCours.precedents = (enCours.precedents || []).concat([{ montant: enCours.montant, at: enCours.majLe || enCours.cree }]).slice(-10);
+    Object.assign(enCours, { montant: montant, tauxHonoraires: tauxOffre, prixAffiche: prixHai(bien.prix, tauxOffre), montantNet: Math.round(montant / (1 + tauxOffre / 100)), message: message, majLe: nowISO() });
+    const dm = req.db.demandes.find((d) => d.offreId === enCours.id);
+    if (dm) { dm.montant = montant; dm.message = 'Montant (modifié) : ' + montant.toLocaleString('fr-FR') + ' € HAI (soit ' + enCours.montantNet.toLocaleString('fr-FR') + ' € net vendeur, info agence)' + (bienAdresse ? ' · ' + bienAdresse : '') + (message ? ' — ' + message : ''); }
+    logActivite(req.db, { leadId: bien.leadId || null, bienId: bienId, type: 'offre_faite', auteur: nomComplet(req.lead) + ' (acquéreur, offre modifiée)' });
+    writeDb(req.db);
+    return res.json({ ok: true, id: enCours.id, modifiee: true });
+  }
   const offre = {
     id: uid('o'), bienId: bienId, leadId: req.lead.id, email: req.lead.email, nom: nomComplet(req.lead),
     montant: montant, tauxHonoraires: tauxOffre, prixAffiche: prixHai(bien.prix, tauxOffre),
