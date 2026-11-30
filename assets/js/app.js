@@ -2029,11 +2029,12 @@ function edStat(label, value) {
           '<button class="se-btn block" type="submit" style="margin-top:16px"' + (state.__envoiCode ? ' disabled' : '') + '>' + (state.__envoiCode ? 'Envoi…' : 'Recevoir mon code par email') + '</button>' +
         '</form>' + erreur +
         '<p class="se-hint" style="margin-top:12px">Réservé aux membres dont la candidature est validée.</p>' +
+        '<p class="se-hint" style="margin-top:14px">Pas encore membre ? <a href="candidature.html" style="color:var(--color-ink,#141210);font-weight:600">Demander mon adhésion</a></p>' +
         '</div></div>';
     }
     return '<div class="se-auth"><div class="se-auth-card">' + authBrand() +
       '<h1>Vérifiez vos emails</h1>' +
-      '<p class="se-muted">Un email vient de vous être envoyé à <b style="color:var(--color-ink,#141210);font-weight:600">' + esc(state.__pendingEmail) + '</b>.</p>' +
+      '<p class="se-muted">Si votre candidature est validée, un code vient d’être envoyé à <b style="color:var(--color-ink,#141210);font-weight:600">' + esc(state.__pendingEmail) + '</b>.</p>' +
       '<form data-form="auth-code">' +
         '<input type="hidden" name="email" value="' + esc(state.__pendingEmail) + '"/>' +
         '<div class="se-field" style="margin-top:6px"><label for="code">Code reçu par email</label>' +
@@ -2045,6 +2046,7 @@ function edStat(label, value) {
         '<button class="se-btn ghost sm" type="button" data-act="auth-renvoyer"' + (state.__envoiCode ? ' disabled' : '') + '>' + (state.__envoiCode ? 'Envoi…' : 'Renvoyer le code') + '</button>' +
       '</div>' +
       '<p class="se-hint" style="margin-top:12px">Rien reçu ? Regardez dans les courriers indésirables. Le code est valable 1 heure.</p>' +
+      '<p class="se-hint" style="margin-top:14px">Pas encore membre ? <a href="candidature.html" style="color:var(--color-ink,#141210);font-weight:600">Demander mon adhésion</a></p>' +
       '</div></div>';
   }
   async function authEnvoyerCode(email) {
@@ -2109,6 +2111,13 @@ function edStat(label, value) {
       state.session = null;
     }
     render();
+    // Email saisi sur la page « Se connecter » (transmis sans passer par l'adresse) :
+    // le code part tout de suite.
+    if (!state.membre) {
+      let mail = '';
+      try { mail = sessionStorage.getItem('seecret.connexion.email') || ''; sessionStorage.removeItem('seecret.connexion.email'); } catch (e) { /* stockage indisponible */ }
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) authEnvoyerCode(mail.trim().toLowerCase());
+    }
   }
 
   /* -------------------------------- accueil ------------------------------- */
