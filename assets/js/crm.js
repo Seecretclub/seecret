@@ -5778,6 +5778,45 @@
         '<button class="se-btn ghost sm" data-act="proposition-ajouter" data-id="' + esc(b.serverId) + '">Ajouter</button></div>' +
     '</div>';
   }
+  // ---- Rapport vendeur (toutes les 4 semaines, sans nom d'acquéreur) ----
+  const RAPPORT_CACHE = {};
+  async function chargerRapport(sid, force) {
+    if (!sid || (RAPPORT_CACHE[sid] && !force && !RAPPORT_CACHE[sid].erreur) || (RAPPORT_CACHE[sid] || {}).charge) return;
+    const garde = RAPPORT_CACHE[sid] || {};
+    RAPPORT_CACHE[sid] = Object.assign({}, garde, { charge: true });
+    try {
+      const r = await fetch('/api/biens/' + encodeURIComponent(sid) + '/rapport?note=' + encodeURIComponent(garde.note || ''));
+      const j = await r.json();
+      RAPPORT_CACHE[sid] = r.ok ? Object.assign(j, { note: garde.note || '', apercuOuvert: garde.apercuOuvert, confirmer: false }) : { erreur: j.error || 'Indisponible' };
+    } catch (e) { RAPPORT_CACHE[sid] = { erreur: 'Serveur injoignable' }; }
+    render();
+  }
+  function carteRapportVendeur(b) {
+    if (!b.serverId || !(b.proprietaireId || b.leadId || b.serveur)) return '';
+    const R = RAPPORT_CACHE[b.serverId];
+    if (!R || R.charge) { chargerRapport(b.serverId); return '<div class="se-card"><h3>Rapport vendeur</h3><p class="se-hint" style="margin-top:8px">Chargement…</p></div>'; }
+    if (R.erreur) return '<div class="se-card"><h3>Rapport vendeur</h3><p class="se-hint" style="margin-top:8px">' + esc(R.erreur) + '</p></div>';
+    const h = R.historique || [];
+    return '<div class="se-card"><div class="se-row" style="justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">Rapport vendeur</h3>' +
+        '<button type="button" class="se-switch' + (R.rapportAuto ? ' on' : '') + '" role="switch" aria-checked="' + !!R.rapportAuto + '" aria-label="Rapport automatique" data-act="rapport-auto" data-id="' + esc(b.serverId) + '"><span></span></button></div>' +
+      '<p class="se-hint" style="margin:8px 0 0">' + (R.rapportAuto
+        ? 'Envoyé automatiquement au vendeur toutes les 4 semaines' + (R.prochain ? ' · prochain envoi le ' + dFR(R.prochain) : ' dès que le bien sera validé') + '.'
+        : 'Rapport automatique coupé. Activez-le pour que le vendeur reçoive le point toutes les 4 semaines (désactivé d’office pour les biens importés).') + '</p>' +
+      '<p style="margin:12px 0 0">' + esc(R.texte.resume) + '</p>' +
+      '<div class="se-kv" style="margin-top:10px">' + R.texte.lignes.map((l) => kv(esc(l[0]), esc(l[1]) + (l[2] ? ' <span class="se-hint">' + esc(l[2]) + '</span>' : ''))).join('') + '</div>' +
+      (R.texte.retours ? '<p class="se-hint" style="margin:8px 0 0">' + esc(R.texte.retours) + '</p>' : '') +
+      (R.texte.baisse ? '<p class="se-hint" style="margin:4px 0 0">' + esc(R.texte.baisse) + '</p>' : '') +
+      '<div class="se-field full" style="margin-top:12px"><label>Mot de l’agent (facultatif, ajouté au prochain envoi manuel)</label><textarea class="se-input" rows="2" data-rapport-note="' + esc(b.serverId) + '" placeholder="Ex. : deux visites prévues la semaine prochaine.">' + esc(R.note || '') + '</textarea></div>' +
+      '<div class="se-row" style="gap:8px;flex-wrap:wrap;margin-top:10px">' +
+        '<button class="se-btn ghost sm" data-act="rapport-apercu" data-id="' + esc(b.serverId) + '">' + (R.apercuOuvert ? 'Masquer l’aperçu' : 'Aperçu de l’email') + '</button>' +
+        (R.confirmer
+          ? '<button class="se-btn sm" data-act="rapport-envoyer" data-id="' + esc(b.serverId) + '">Confirmer l’envoi au vendeur</button><button class="se-btn ghost sm" data-act="rapport-annuler" data-id="' + esc(b.serverId) + '">Annuler</button>'
+          : '<button class="se-btn sm" data-act="rapport-preparer" data-id="' + esc(b.serverId) + '">Envoyer maintenant</button>') +
+      '</div>' +
+      (R.apercuOuvert ? '<iframe class="se-rapport-apercu" title="Aperçu du rapport" srcdoc="' + esc(R.apercu || '') + '"></iframe>' : '') +
+      (h.length ? '<p class="se-hint" style="margin:12px 0 0">Derniers envois : ' + h.slice(0, 4).map((x) => dCourt(x.at) + ' (' + esc(x.par || 'auto') + ')').join(' · ') + '</p>' : '') +
+    '</div>';
+  }
   // Tous les prix d'un bien au même endroit : ce que veut le vendeur, ce que
   // l'estimation lui a proposé, le net vendeur retenu, les honoraires et le prix affiché.
   function cartePrixBien(b) {
@@ -6024,6 +6063,7 @@
         '<div class="se-grid" style="gap:18px">' +
           cartePrixBien(b) +
           carteRetours(b) +
+          carteRapportVendeur(b) +
           carteLeBien(b) +
           carteSuiviAgence(b) +
           carteVerifsMarche(b) +
@@ -8066,6 +8106,27 @@
     'bodacc-verifier': () => { verifierBodacc(); },
     'robot-cascade': async (el) => { await enrichirCascade(el.getAttribute('data-id')); },
     'bien-maps': (el, id) => { const b = bien(id); if (b) ouvrirCarte(b); },
+    'rapport-auto': async (el, sid) => {
+      const R = RAPPORT_CACHE[sid] || {};
+      try {
+        const r = await fetch('/api/biens/' + encodeURIComponent(sid) + '/rapport', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rapportAuto: !R.rapportAuto }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Erreur serveur');
+        toast(j.rapportAuto ? 'Rapport automatique activé.' : 'Rapport automatique coupé.', 'ok');
+        chargerRapport(sid, true);
+      } catch (e) { toast('Erreur : ' + e.message, 'warn'); }
+    },
+    'rapport-apercu': (el, sid) => { const R = RAPPORT_CACHE[sid]; if (!R) return; R.apercuOuvert = !R.apercuOuvert; if (R.apercuOuvert) chargerRapport(sid, true); else render(); },
+    'rapport-preparer': (el, sid) => { const R = RAPPORT_CACHE[sid]; if (R) { R.confirmer = true; render(); } },
+    'rapport-annuler': (el, sid) => { const R = RAPPORT_CACHE[sid]; if (R) { R.confirmer = false; render(); } },
+    'rapport-envoyer': async (el, sid) => {
+      const R = RAPPORT_CACHE[sid] || {};
+      try {
+        const r = await fetch('/api/biens/' + encodeURIComponent(sid) + '/rapport', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: R.note || '' }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Envoi impossible');
+        toast('Rapport envoyé à ' + j.email + '.', 'ok');
+        R.note = ''; chargerRapport(sid, true);
+      } catch (e) { toast('Erreur : ' + e.message, 'warn'); R.confirmer = false; render(); }
+    },
     'proposition-ajouter': (el, sid) => {
       const zone = el.closest('.se-row');
       const c = client(zone.querySelector('[data-proposer-client]').value);
@@ -9323,6 +9384,7 @@
     if (e.key === 'Enter' && e.target.hasAttribute && e.target.hasAttribute('data-rdf') && e.target.tagName === 'INPUT') { e.preventDefault(); radar[e.target.getAttribute('data-rdf')] = e.target.value; rdRelancer(); }
   });
   document.addEventListener('input', (e) => {
+    if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-rapport-note')) { const R = RAPPORT_CACHE[e.target.getAttribute('data-rapport-note')]; if (R) R.note = e.target.value; return; }
     if (e.target.hasAttribute && e.target.hasAttribute('data-rdf') && e.target.type !== 'checkbox') { radar[e.target.getAttribute('data-rdf')] = e.target.value; rdMajBouton(); return; }
     if (e.target.hasAttribute && e.target.hasAttribute('data-visite-piece')) {
       const carte = e.target.closest('[data-visite]');

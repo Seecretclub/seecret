@@ -816,7 +816,7 @@ function emailHTML(prenom, code, lien) {
   return [
     '<!doctype html><html><body style="margin:0;padding:0;background:#faf9f7;font-family:Georgia,\'Times New Roman\',serif;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:48px 16px;">',
-    '<div style="max-width:460px;width:100%;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:44px 36px;text-align:left;">',
+    '<div style="max-width:460px;width:100%;box-sizing:border-box;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:36px 24px;text-align:left;">',
     '<div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;">Seecret</div>',
     '<h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;line-height:1.15;color:#141210;margin:14px 0 8px;">' + hello + ',</h1>',
     '<p style="font-size:15px;line-height:1.6;color:#5f5a54;margin:0 0 20px;">Cliquez sur le bouton pour entrer directement, ou utilisez votre code :</p>',
@@ -1167,7 +1167,7 @@ function emailAgent(o) {
   return [
     '<!doctype html><html><body style="margin:0;padding:0;background:#faf9f7;font-family:Georgia,\'Times New Roman\',serif;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px;">',
-    '<div style="max-width:520px;width:100%;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:40px 36px;text-align:left;">',
+    '<div style="max-width:520px;width:100%;box-sizing:border-box;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:32px 24px;text-align:left;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>',
     '<td style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;">Seecret · Agence</td>',
     '<td align="right"><span style="display:inline-block;font-family:Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7a5c1e;background:#f6efe1;border-radius:999px;padding:5px 12px;">' + escHtml(o.etiquette || 'Notification') + '</span></td>',
@@ -1191,7 +1191,7 @@ function emailValidationLegere(prenom, texte) {
   return [
     '<!doctype html><html><body style="margin:0;padding:0;background:#faf9f7;font-family:Georgia,\'Times New Roman\',serif;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:48px 16px;">',
-    '<div style="max-width:480px;width:100%;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:40px 36px;text-align:left;">',
+    '<div style="max-width:480px;width:100%;box-sizing:border-box;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:32px 24px;text-align:left;">',
     '<div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;">Seecret</div>',
     '<h1 style="font-family:Georgia,serif;font-weight:400;font-size:26px;line-height:1.15;color:#141210;margin:14px 0 8px;">' + hello + ',</h1>',
     '<p style="font-size:15px;line-height:1.7;color:#5f5a54;margin:0;">' + texte + '</p>',
@@ -2005,6 +2005,117 @@ app.post('/api/catalogue/:bienId/avis', requireAuth, (req, res) => {
   logActivite(db, { leadId: req.lead.id, bienId: b.id, type: 'retour_acquereur', auteur: nomComplet(req.lead), detail: annuler ? 'Avis retiré' : 'Pas pour moi (' + p.motif + ')' + (p.siBaisse ? ' · reviendrait si le prix baisse' : '') });
   writeDb(db);
   res.json({ ok: true, avis: annuler ? null : { motif: p.motif, siBaisse: p.siBaisse }, motifs: MOTIFS_REFUS });
+});
+
+// ---- Rapport vendeur (toutes les 4 semaines) ----
+// Le vendeur voit le travail fait en discrétion : à combien d'acquéreurs
+// qualifiés son bien a été présenté, leurs retours, visites, offres. Jamais de
+// nom d'acquéreur. Envoi automatique tous les 28 jours pour un bien validé et en
+// vente (désactivable bien par bien), consultable dans son espace.
+const RAPPORT_JOURS = 28;
+function rapportVendeurDonnees(db, b) {
+  const R = retoursBien(db, b);
+  const fin = Date.now(); const debut = fin - RAPPORT_JOURS * 864e5;
+  const dans = (d) => d && Date.parse(d) >= debut;
+  const depuis = Date.parse(b.valideAt || b.cree || '') || fin;
+  return {
+    bienId: b.id, titre: b.titre || 'Votre bien', statut: b.statut, periode: { de: new Date(debut).toISOString(), a: new Date(fin).toISOString() },
+    joursEnVente: Math.max(0, Math.round((fin - depuis) / 864e5)),
+    total: R.stats,
+    periodeStats: {
+      proposes: R.liste.filter((p) => dans(p.at)).length,
+      visites: (db.demandes || []).filter((d) => d.type === 'visite' && d.bienId === b.id && dans(d.cree)).length,
+      offres: (db.offres || []).filter((o) => o.bienId === b.id && !o.demo && dans(o.cree)).length
+    },
+    suiveurs: Number(b.suiveurs) || 0
+  };
+}
+function texteRapportVendeur(d) {
+  const t = d.total; const p = d.periodeStats;
+  const pl = (n, s, pluriel) => n + ' ' + (n > 1 ? (pluriel || s + 's') : s);
+  // [libellé, chiffre, précision éventuelle]
+  const lignes = [
+    ['Acquéreurs qualifiés à qui votre bien a été présenté', String(t.proposes), p.proposes ? 'dont ' + p.proposes + ' ces 4 dernières semaines' : ''],
+    ['Acquéreurs intéressés', String(t.interesses), ''],
+    ['Membres qui suivent votre bien', String(d.suiveurs), ''],
+    ['Visites', String(t.visites), p.visites ? 'dont ' + p.visites + ' ces 4 dernières semaines' : ''],
+    ['Offres reçues', String(t.offres), '']
+  ];
+  const motifs = Object.keys(t.motifs || {}).sort((a, b) => t.motifs[b] - t.motifs[a]);
+  return {
+    lignes: lignes,
+    retours: motifs.length ? 'Principales réserves exprimées : ' + motifs.map((m) => m.toLowerCase() + ' (' + t.motifs[m] + ')').join(', ') + '.' : '',
+    baisse: t.siBaisse ? pl(t.siBaisse, 'acquéreur') + ' ' + (t.siBaisse > 1 ? 'reconsidéreraient' : 'reconsidérerait') + ' votre bien si son prix évoluait.' : '',
+    resume: 'Votre bien est proposé en toute discrétion depuis ' + pl(d.joursEnVente, 'jour') + ', sans aucune annonce publique.'
+  };
+}
+function emailRapportVendeur(prenom, d, lien, noteAgent) {
+  const x = texteRapportVendeur(d);
+  const table = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 6px;border-collapse:collapse;">' + x.lignes.map((l) =>
+    '<tr><td style="padding:9px 12px 9px 0;border-bottom:1px solid #eeebe6;font-size:14px;line-height:1.45;color:#5f5a54;">' + escHtml(l[0]) + (l[2] ? '<br><span style="font-size:12px;color:#9a948c;">' + escHtml(l[2]) + '</span>' : '') + '</td><td style="padding:9px 0;border-bottom:1px solid #eeebe6;font-size:20px;color:#141210;text-align:right;vertical-align:top;font-family:Georgia,serif;">' + escHtml(l[1]) + '</td></tr>').join('') + '</table>';
+  const html = 'Voici le point sur « ' + escHtml(d.titre) + ' ». ' + escHtml(x.resume) + table +
+    (x.retours ? '<br>' + escHtml(x.retours) : '') + (x.baisse ? '<br>' + escHtml(x.baisse) : '') +
+    (noteAgent ? '<br><br><i>« ' + escHtml(noteAgent) + ' »</i>' : '') +
+    '<br><br><a href="' + lien + '" style="display:inline-block;background:#141210;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-family:Arial,sans-serif;font-size:14px;">Voir le détail dans mon espace</a>';
+  return emailValidationLegere(escHtml(prenom || ''), html);
+}
+function envoyerRapportVendeur(db, b, origine, auteur, noteAgent) {
+  const lead = db.leads.find((l) => l.id === b.leadId);
+  const email = (lead && lead.email) || b.email;
+  if (!email) return { ok: false, raison: 'Pas d’email vendeur' };
+  const d = rapportVendeurDonnees(db, b);
+  b.rapports = (Array.isArray(b.rapports) ? b.rapports : []).concat([{ at: nowISO(), par: auteur || 'Automatique', total: d.total, periodeStats: d.periodeStats, suiveurs: d.suiveurs, note: noteAgent || '' }]).slice(-24);
+  b.dernierRapport = nowISO();
+  db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
+  if (lead) db.notifications.push({ id: uid('ntf'), leadId: lead.id, email: email, titre: 'Votre rapport de vente', message: 'Le point des 4 dernières semaines sur votre bien est disponible.', lien: origine + '/espace.html#/mon-bien', lue: false, type: 'rapport', cree: nowISO() });
+  logActivite(db, { leadId: b.leadId, bienId: b.id, type: 'rapport_vendeur', auteur: auteur || 'Automatique', detail: 'Rapport envoyé à ' + email });
+  if (mailer) {
+    mailer.sendMail({ from: '"Seecret" <' + FROM_EMAIL + '>', to: email, replyTo: CONTACT_EMAIL, subject: 'Le point sur votre bien · ' + (b.titre || 'Seecret'), html: emailRapportVendeur((lead && lead.prenom) || '', d, origine + '/espace.html#/mon-bien', noteAgent) })
+      .catch((err) => console.error('[rapport] email échoué :', err.message));
+  }
+  return { ok: true, email: email };
+}
+function rapportsAutomatiques() {
+  try {
+    const db = readDb(); let n = 0;
+    db.biens.forEach((b) => {
+      // Uniquement les biens où le rapport a été activé (jamais par défaut : les
+      // propriétaires importés ne sont pas membres et ne doivent rien recevoir).
+      if (b.archive || b.rapportAuto !== true || b.validation !== 'valide' || ['avant-premiere', 'ouvert', 'sous-offre'].indexOf(b.statut) === -1 || !b.leadId) return;
+      const dernier = Date.parse(b.dernierRapport || b.valideAt || b.cree || '') || Date.now();
+      if (Date.now() - dernier < RAPPORT_JOURS * 864e5) return;
+      if (envoyerRapportVendeur(db, b, SITE_OFFICIEL, 'Automatique').ok) n++;
+    });
+    if (n) { writeDb(db); console.log('[rapport] ' + n + ' rapport(s) vendeur envoyé(s)'); }
+  } catch (e) { console.error('[rapport] job :', e.message); }
+}
+setTimeout(rapportsAutomatiques, 5 * 60 * 1000).unref();
+setInterval(rapportsAutomatiques, 6 * 60 * 60 * 1000).unref();
+app.get('/api/biens/:id/rapport', requireAdmin, (req, res) => {
+  const db = readDb(); const b = db.biens.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'Bien introuvable' });
+  const d = rapportVendeurDonnees(db, b);
+  const prochain = b.rapportAuto !== true ? null : new Date((Date.parse(b.dernierRapport || b.valideAt || '') || Date.now()) + RAPPORT_JOURS * 864e5).toISOString();
+  res.json({ ok: true, donnees: d, texte: texteRapportVendeur(d), rapportAuto: b.rapportAuto === true, prochain: b.validation === 'valide' ? prochain : null, historique: (b.rapports || []).slice().reverse(), apercu: emailRapportVendeur('', d, '#', String(req.query.note || '')) });
+});
+app.post('/api/biens/:id/rapport', requireAdmin, (req, res) => {
+  const db = readDb(); const b = db.biens.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'Bien introuvable' });
+  if (typeof (req.body || {}).rapportAuto === 'boolean') {
+    b.rapportAuto = req.body.rapportAuto; writeDb(db);
+    return res.json({ ok: true, rapportAuto: b.rapportAuto });
+  }
+  const r = envoyerRapportVendeur(db, b, originOf(req), nomComplet(req.lead), String((req.body || {}).note || '').slice(0, 500));
+  if (!r.ok) return res.status(400).json({ error: r.raison });
+  writeDb(db);
+  res.json({ ok: true, email: r.email, historique: (b.rapports || []).slice().reverse() });
+});
+// Le vendeur consulte son rapport à jour dans son espace.
+app.get('/api/mon-rapport', requireAuth, (req, res) => {
+  const b = bienDuMembre(req.db, req.lead, false);
+  if (!b || b.validation !== 'valide') return res.json({ ok: true, rapport: null });
+  const d = rapportVendeurDonnees(req.db, b);
+  res.json({ ok: true, rapport: { donnees: d, texte: texteRapportVendeur(d), dernier: b.dernierRapport || null } });
 });
 
 // Étapes de découverte vues par le membre (fenêtre de bienvenue, visite guidée).
@@ -3280,6 +3391,7 @@ app.patch('/api/biens/:id/valider', requireAdmin, (req, res) => {
   let notif = null;
   if (bien.leadId) {
     const lead = db.leads.find((l) => l.id === bien.leadId);
+    if (lead && lead.statut === 'accepte' && bien.rapportAuto === undefined) bien.rapportAuto = true;
     logActivite(db, { leadId: bien.leadId, bienId: bien.id, type: 'bien_valide', auteur: 'Agent' });
     notif = notifierClient(db, {
       leadId: bien.leadId, email: (lead && lead.email) || bien.email, tel: (lead && lead.tel) || '', prenom: (lead && lead.prenom) || '',
@@ -3424,6 +3536,8 @@ app.patch('/api/biens/:id', requireAdmin, (req, res) => {
       bien.validation = 'valide'; bien.valideAt = nowISO();
       if (bien.leadId) {
         const lead = db.leads.find((l) => l.id === bien.leadId);
+        // Vendeur membre du club : rapport toutes les 4 semaines activé d'office.
+        if (lead && lead.statut === 'accepte' && bien.rapportAuto === undefined) bien.rapportAuto = true;
         logActivite(db, { leadId: bien.leadId, bienId: bien.id, type: 'bien_valide', auteur: nomComplet(req.lead) || 'Agent' });
         notifValidation = notifierClient(db, { leadId: bien.leadId, email: (lead && lead.email) || bien.email, tel: (lead && lead.tel) || '', prenom: (lead && lead.prenom) || '',
           titre: 'Votre bien est en ligne', message: 'Votre bien « ' + (bien.titre || bien.adresse || 'votre annonce') + ' » a été validé par l’agence et est désormais visible des membres Seecret.', lien: originOf(req) + '/espace.html' });
@@ -8767,7 +8881,7 @@ async function envoyerInvitationCandidatureEmail(req, lead, messagePersonnalise)
   const html = [
     '<!doctype html><html><body style="margin:0;padding:0;background:#faf9f7;font-family:Georgia,\'Times New Roman\',serif;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:48px 16px;">',
-    '<div style="max-width:460px;width:100%;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:44px 36px;text-align:left;">',
+    '<div style="max-width:460px;width:100%;box-sizing:border-box;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:36px 24px;text-align:left;">',
     '<div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;">Seecret</div>',
     '<h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;line-height:1.15;color:#141210;margin:14px 0 8px;">' + (lead.prenom ? 'Bonjour ' + escHtml(lead.prenom) : 'Bonjour') + ',</h1>',
     intro,
@@ -8949,7 +9063,7 @@ async function dispatchOutilAssistant(db, req, nomOutil, input) {
     try {
       const html = '<!doctype html><html><body style="margin:0;padding:0;background:#faf9f7;font-family:Georgia,\'Times New Roman\',serif;">' +
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:48px 16px;">' +
-        '<div style="max-width:460px;width:100%;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:44px 36px;text-align:left;">' +
+        '<div style="max-width:460px;width:100%;box-sizing:border-box;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:36px 24px;text-align:left;">' +
         '<div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;">Seecret</div>' +
         '<h1 style="font-family:Georgia,serif;font-weight:400;font-size:24px;line-height:1.2;color:#141210;margin:14px 0 18px;">' + (lead.prenom ? 'Bonjour ' + escHtml(lead.prenom) : 'Bonjour') + ',</h1>' +
         '<p style="font-size:15px;line-height:1.6;color:#5f5a54;margin:0;white-space:pre-wrap;">' + escHtml(corps) + '</p>' +
