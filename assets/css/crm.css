@@ -825,12 +825,12 @@ body.se-maps-open { overflow: hidden; }
 .pl-tete { display: grid; grid-template-columns: 44px repeat(7, 1fr); font-size: 12px; color: var(--color-taupe); text-transform: uppercase; letter-spacing: .06em; padding-bottom: 8px; }
 .pl-tete span { text-align: center; } .pl-tete b { font-size: 17px; color: var(--color-ink, #141210); font-weight: 500; letter-spacing: 0; margin-left: 2px; }
 .pl-tete .auj b { background: var(--color-ink, #141210); color: #fff; border-radius: 999px; padding: 1px 7px; }
-.pl-corps { position: relative; display: grid; grid-template-columns: 44px repeat(7, 1fr); background-image: linear-gradient(var(--color-stroke-faint, #eeebe6) 1px, transparent 1px); background-size: 100% 44px; }
+.pl-corps { position: relative; display: grid; grid-template-columns: 44px repeat(7, 1fr); background-image: linear-gradient(var(--color-stroke-faint, #eeebe6) 1px, transparent 1px); background-size: 100% 60px; }
 .pl-heures { position: relative; } .pl-heures span { position: absolute; right: 6px; transform: translateY(-50%); font-size: 11px; color: var(--color-taupe); }
 .pl-heures span:first-child { transform: none; }
 .pl-col { position: relative; border-left: 1px solid var(--color-stroke-faint, #eeebe6); }
 .pl-col.auj { background: rgba(176, 141, 87, .06); }
-.pl-col .pl-ev { position: absolute; left: 3px; right: 3px; min-height: 40px; }
+.pl-col .pl-ev { position: absolute; left: 3px; right: 3px; min-height: 54px; }
 .pl-ev { display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; border-radius: 10px; text-decoration: none; color: inherit; font-size: 12px; line-height: 1.3; overflow: hidden; border-left: 3px solid; }
 .pl-ev b { font-size: 12px; } .pl-ev span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pl-ev small { font-size: 11px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-confirmee { background: #e3efe7; border-color: #2f6b4a; } .pl-legende .pl-confirmee { background: #2f6b4a; }
@@ -854,3 +854,12 @@ body.se-maps-open { overflow: hidden; }
 .of-actions { display: flex; gap: 8px; margin-left: auto; }
 .of-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .of-confirm span { flex: 1 1 220px; }
+.pl-rdv-rdv { background: #e7e4f3; border-color: #5b4b8a; } .pl-legende .pl-rdv-rdv { background: #5b4b8a; }
+.pl-rdv-appel { background: #e4eef5; border-color: #3f6e8c; }
+.pl-rdv-autre { background: #eeece8; border-color: #8c857b; }
+.pl-rdv-visite { background: #e3efe7; border-color: #2f6b4a; }
+.pl-occupe { background: repeating-linear-gradient(45deg, #f1eee9, #f1eee9 6px, #e9e5df 6px, #e9e5df 12px); border-color: #b9b2a8; color: var(--color-taupe); }
+.pl-legende .pl-occupe { background: #d6d0c7; }
+.pl-col .pl-ev { overflow: hidden; }
+.se-etapes { margin: 10px 0 8px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.55; }
+.se-etapes code { font-size: 12.5px; background: rgba(0,0,0,.05); padding: 1px 5px; border-radius: 6px; overflow-wrap: anywhere; }
