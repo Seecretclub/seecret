@@ -163,6 +163,7 @@
     vente_conclue: { label: 'Vente conclue', icon: 'check' },
     retour_silence: { label: 'Contacté, puis silence — à relancer', icon: 'chat' },
     visite_demandee: { label: 'Visite demandée par un acquéreur', icon: 'calendar' },
+    visite_proprio_prevenu: { label: 'Propriétaire prévenu d’une demande de visite', icon: 'calendar' },
     converti: { label: 'Converti en membre', icon: 'check' },
     lead_cree_assistant: { label: 'Lead créé par Célia', icon: 'chat' },
     lead_maj_assistant: { label: 'Lead mis à jour par Célia', icon: 'chat' },
@@ -1593,7 +1594,8 @@
           role: d.role, serveur: true,
           montant: d.montant || 0, offreId: d.offreId || null, bienId: d.bienId || null, leadId: d.leadId || d.clientId || null, bienAdresse: d.bienAdresse || '',
           creneaux: d.creneaux || [], creneauxLisibles: d.creneauxLisibles || [], note: d.note || '',
-          mandat: d.mandat || null, visitePossible: d.visitePossible || null, rdv: d.rdv || null
+          mandat: d.mandat || null, visitePossible: d.visitePossible || null, rdv: d.rdv || null,
+          proprio: d.proprio || null, messageProprio: d.messageProprio || null
         };
         const existing = state.demandes.find((x) => x.id === id);
         if (existing) Object.assign(existing, fresh);
@@ -4532,6 +4534,7 @@
           criteresCard +
           bienCard +
           (d.type !== 'candidature' ? '<div class="se-card"><h3>Message</h3><p class="se-muted" style="margin-top:8px">' + esc(d.message || '—') + '</p>' + (d.type === 'modification' && d.prix ? kv('Prix proposé', euro(d.prix)) : '') + '</div>' : '') +
+          (d.type === 'visite' ? carteMessageProprio(d) : '') +
           (b ? '<div class="se-card"><h3>Bien concerné</h3><div class="se-kv" style="margin-top:10px">' + kv('Titre', esc(b.titre || '—')) + kv('Adresse', esc(b.adresse || '—')) + kv('Prix', euro(b.prix)) + (d.montant ? kv('Montant proposé', euro(d.montant)) : '') + kv('Statut', badgeBien(b.statut)) + '</div></div>' : '') +
         '</div>' +
         '<div class="se-grid" style="gap:18px">' +
@@ -4596,6 +4599,24 @@
     return '<span class="se-badge warn">Mandat à signer</span>';
   }
 
+  // Visite demandée : message au propriétaire déjà rédigé (créneaux compris),
+  // que l'agent relit, modifie s'il veut, puis envoie par email ou WhatsApp.
+  // Ce que l'agent tape dans le message est gardé entre deux rafraîchissements.
+  const BROUILLONS_PROPRIO = {};
+  document.addEventListener('input', (e) => { const id = e.target && e.target.getAttribute && e.target.getAttribute('data-message-proprio'); if (id) BROUILLONS_PROPRIO[id] = e.target.value; });
+  function carteMessageProprio(d) {
+    const p = d.proprio; const mp = d.messageProprio || {};
+    if (!p) return '';
+    const tel = String(p.tel || '').replace(/\D/g, '').replace(/^0/, '33');
+    const envoye = mp.envoyeLe ? '<p class="se-hint" style="margin-top:8px;color:var(--color-ok)">Envoyé par email le ' + dFR(mp.envoyeLe) + (mp.par ? ' par ' + esc(mp.par) : '') + '.</p>' : '';
+    return '<div class="se-card"><div class="se-card-head"><h3>Message au propriétaire</h3>' + (mp.envoyeLe ? '<span class="se-badge open">Envoyé</span>' : '<span class="se-badge warn">À envoyer</span>') + '</div>' +
+      '<p class="se-hint" style="margin-top:4px">' + esc(p.nom) + (p.email ? ' · ' + esc(p.email) : '') + (p.tel ? ' · ' + esc(p.tel) : '') + '</p>' +
+      '<textarea class="se-textarea" data-message-proprio="' + esc(d.id) + '" style="min-height:190px;margin-top:10px">' + esc(BROUILLONS_PROPRIO[d.id] != null ? BROUILLONS_PROPRIO[d.id] : (mp.texte || '')) + '</textarea>' + envoye +
+      '<div class="se-row" style="gap:8px;margin-top:10px;flex-wrap:wrap">' +
+        (p.email ? '<button class="se-btn sm" data-act="proprio-envoyer" data-id="' + esc(d.id) + '">' + (mp.envoyeLe ? 'Renvoyer par email' : 'Envoyer par email') + '</button>' : '<span class="se-hint">Pas d’email enregistré pour ce propriétaire.</span>') +
+        (tel.length >= 10 ? '<a class="se-btn ghost sm" data-act="proprio-whatsapp" data-id="' + esc(d.id) + '" data-tel="' + esc(tel) + '" href="#">Ouvrir dans WhatsApp</a>' : '') +
+      '</div></div>';
+  }
   function actionsVisiteHtml(d) {
     const m = d.mandat;
     const possible = d.visitePossible || { ok: false };
@@ -7723,6 +7744,21 @@
     'demande-ouvrir': (el, id) => { const d = state.demandes.find((x) => x.id === id || x.serverDemandeId === id); if (d) { location.hash = '#/demande/' + d.id; } },
     'accepter-adhesion': async (el, id) => { await decisionDemande(id, 'valider'); },
     'suspendre-adhesion': (el, id) => { modal = suspendreModal(id); render(); },
+    'proprio-envoyer': async (el, id) => {
+      const d = state.demandes.find((x) => x.id === id); const zone = document.querySelector('[data-message-proprio="' + id + '"]');
+      if (!d || !zone) return;
+      el.disabled = true;
+      try {
+        const r = await fetch('/api/demandes/' + encodeURIComponent(d.serverDemandeId || id) + '/message-proprio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texte: zone.value }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Envoi impossible');
+        d.messageProprio = j.messageProprio; delete BROUILLONS_PROPRIO[id]; commit(); render(); toast('Message envoyé au propriétaire.', 'ok');
+      } catch (e) { el.disabled = false; toast(e.message, 'warn'); }
+    },
+    'proprio-whatsapp': (el, id) => {
+      const zone = document.querySelector('[data-message-proprio="' + id + '"]');
+      window.open('https://wa.me/' + el.getAttribute('data-tel') + '?text=' + encodeURIComponent(zone ? zone.value : ''), '_blank', 'noopener');
+    },
     'refus-armer': (el, id) => { state.__refusArme = id; render(); },
     'refus-annuler': () => { state.__refusArme = ''; render(); },
     'refuser-adhesion': async (el, id) => { state.__refusArme = ''; el.disabled = true; await decisionDemande(id, 'refuser'); },
@@ -8840,14 +8876,13 @@
       const o = state.offres.find((x) => x.id === id);
       if (!o) return;
       o.statut = 'acceptee';
-      state.offres.forEach((x) => { if (x !== o && x.bienId === o.bienId && (x.statut === 'recue' || x.statut === 'en_attente')) x.statut = 'refusee'; });
       const b = bien(o.bienId);
-      if (b) b.statut = o.serveur ? 'sous-compromis' : 'sous-offre';
+      if (b && ['sous-compromis', 'vendu'].indexOf(b.statut) === -1) b.statut = 'sous-offre';
       commit();
       if (o.serveur && o.serverId) {
         fetch('/api/offres/' + o.serverId + '/accepter', { method: 'POST', credentials: 'same-origin' }).then(syncServeur).catch(() => {});
       }
-      toast('Offre acceptée. Le bien passe en « sous ' + (o.serveur ? 'compromis' : 'offre') + ' ».', 'ok');
+      toast('Offre acceptée. Le bien passe « Sous offre » ; les autres offres restent en attente.', 'ok');
     },
     'offre-refusee': (el, id) => {
       const o = state.offres.find((x) => x.id === id);
