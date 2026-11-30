@@ -164,6 +164,7 @@
     retour_silence: { label: 'Contacté, puis silence — à relancer', icon: 'chat' },
     visite_demandee: { label: 'Visite demandée par un acquéreur', icon: 'calendar' },
     visite_proprio_prevenu: { label: 'Propriétaire prévenu d’une demande de visite', icon: 'calendar' },
+    visite_proprio_reponse: { label: 'Le propriétaire a répondu à la demande de visite', icon: 'calendar' },
     converti: { label: 'Converti en membre', icon: 'check' },
     lead_cree_assistant: { label: 'Lead créé par Célia', icon: 'chat' },
     lead_maj_assistant: { label: 'Lead mis à jour par Célia', icon: 'chat' },
@@ -1595,7 +1596,7 @@
           montant: d.montant || 0, offreId: d.offreId || null, bienId: d.bienId || null, leadId: d.leadId || d.clientId || null, bienAdresse: d.bienAdresse || '',
           creneaux: d.creneaux || [], creneauxLisibles: d.creneauxLisibles || [], note: d.note || '',
           mandat: d.mandat || null, visitePossible: d.visitePossible || null, rdv: d.rdv || null,
-          proprio: d.proprio || null, messageProprio: d.messageProprio || null
+          proprio: d.proprio || null, messageProprio: d.messageProprio || null, liensChoix: d.liensChoix || null, choixProprio: d.choixProprio || null
         };
         const existing = state.demandes.find((x) => x.id === id);
         if (existing) Object.assign(existing, fresh);
@@ -4609,9 +4610,14 @@
     if (!p) return '';
     const tel = String(p.tel || '').replace(/\D/g, '').replace(/^0/, '33');
     const envoye = mp.envoyeLe ? '<p class="se-hint" style="margin-top:8px;color:var(--color-ok)">Envoyé par email le ' + dFR(mp.envoyeLe) + (mp.par ? ' par ' + esc(mp.par) : '') + '.</p>' : '';
+    const cp = d.choixProprio || {};
+    const reponse = cp.choisi ? '<div class="se-note" style="margin-top:10px;background:var(--color-ok-soft,#e8f3ec)"><b>Le propriétaire a choisi : ' + esc(cp.choisiLisible) + '.</b> Le créneau est pré-rempli dans « Confirmer la visite ».</div>'
+      : cp.aucun ? '<div class="se-note" style="margin-top:10px;background:var(--color-alert-soft)"><b>' + ((cp.autresLisibles || []).length ? 'Le propriétaire propose d’autres créneaux : ' + esc(cp.autresLisibles.join(', ')) + '.' : 'Aucun créneau ne lui convient.') + '</b>' + (cp.note ? ' Son message : « ' + esc(cp.note) + ' »' : '') + ((cp.autresLisibles || []).length ? ' Le premier est pré-rempli dans « Confirmer la visite » : vérifiez avec l’acquéreur avant de confirmer.' : ' Proposez d’autres horaires à l’acquéreur.') + '</div>' : '';
     return '<div class="se-card"><div class="se-card-head"><h3>Message au propriétaire</h3>' + (mp.envoyeLe ? '<span class="se-badge open">Envoyé</span>' : '<span class="se-badge warn">À envoyer</span>') + '</div>' +
       '<p class="se-hint" style="margin-top:4px">' + esc(p.nom) + (p.email ? ' · ' + esc(p.email) : '') + (p.tel ? ' · ' + esc(p.tel) : '') + '</p>' +
+      reponse +
       '<textarea class="se-textarea" data-message-proprio="' + esc(d.id) + '" style="min-height:190px;margin-top:10px">' + esc(BROUILLONS_PROPRIO[d.id] != null ? BROUILLONS_PROPRIO[d.id] : (mp.texte || '')) + '</textarea>' + envoye +
+      (d.liensChoix ? '<p class="se-hint" style="margin-top:6px">[CRÉNEAUX] devient un bouton par créneau (email) ou un lien par créneau (WhatsApp) : le propriétaire choisit d’un clic et vous êtes prévenu.</p>' : '') +
       '<div class="se-row" style="gap:8px;margin-top:10px;flex-wrap:wrap">' +
         (p.email ? '<button class="se-btn sm" data-act="proprio-envoyer" data-id="' + esc(d.id) + '">' + (mp.envoyeLe ? 'Renvoyer par email' : 'Envoyer par email') + '</button>' : '<span class="se-hint">Pas d’email enregistré pour ce propriétaire.</span>') +
         (tel.length >= 10 ? '<a class="se-btn ghost sm" data-act="proprio-whatsapp" data-id="' + esc(d.id) + '" data-tel="' + esc(tel) + '" href="#">Ouvrir dans WhatsApp</a>' : '') +
@@ -4621,7 +4627,7 @@
     const m = d.mandat;
     const possible = d.visitePossible || { ok: false };
     const creneaux = (d.creneauxLisibles && d.creneauxLisibles.length) ? d.creneauxLisibles : (d.creneau ? [d.creneau] : []);
-    const premier = (d.creneaux || [])[0] || '';
+    const premier = (d.choixProprio && (d.choixProprio.choisi || (d.choixProprio.autres || [])[0])) || (d.creneaux || [])[0] || '';
     const infoMandat = m && m.statut === 'signe'
       ? '<div class="se-kv" style="margin-top:4px">' + kv('Mandat', 'n° ' + esc(m.numero) + ' · signé le ' + dFR(m.signeLe)) + kv('Valable jusqu’au', dFR(m.expireLe)) + kv('Rétractation', m.demarrageAnticipe ? 'exécution immédiate demandée' : 'jusqu’au ' + dFR(m.retractationFin)) + '</div>' +
         '<a class="se-btn ghost sm" style="margin-top:8px" href="/api/mandat/' + encodeURIComponent(m.id) + '/document" target="_blank" rel="noopener">Voir le mandat signé</a>'
@@ -7757,7 +7763,13 @@
     },
     'proprio-whatsapp': (el, id) => {
       const zone = document.querySelector('[data-message-proprio="' + id + '"]');
-      window.open('https://wa.me/' + el.getAttribute('data-tel') + '?text=' + encodeURIComponent(zone ? zone.value : ''), '_blank', 'noopener');
+      const d = state.demandes.find((x) => x.id === id); const L = d && d.liensChoix;
+      let texte = zone ? zone.value : '';
+      if (L) {
+        const liens = L.creneaux.map((l) => '• ' + l.label.charAt(0).toUpperCase() + l.label.slice(1) + ' : ' + l.url).join('\n') + '\n• Proposer d’autres créneaux : ' + L.aucun;
+        texte = texte.indexOf('[CRÉNEAUX]') > -1 ? texte.replace('[CRÉNEAUX]', liens) : texte + '\n\n' + liens;
+      }
+      window.open('https://wa.me/' + el.getAttribute('data-tel') + '?text=' + encodeURIComponent(texte), '_blank', 'noopener');
     },
     'refus-armer': (el, id) => { state.__refusArme = id; render(); },
     'refus-annuler': () => { state.__refusArme = ''; render(); },
