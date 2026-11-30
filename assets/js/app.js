@@ -97,7 +97,8 @@
   // le membre voie le vrai statut de SON PROPRE bien sur sa page "Mon bien".)
   const surLaPlateforme = (statut) => statut === 'avant-premiere' || statut === 'ouvert';
 
-  const TYPES = ['Appartement', 'Maison', 'Duplex', 'Loft', 'Hôtel particulier', 'Terrain'];
+  // Mêmes types que l'adhésion et le CRM : aucun choix du membre ne se perd.
+  const TYPES = ['Appartement', 'Maison', 'Duplex', 'Triplex', 'Loft', 'Hôtel particulier', 'Villa', 'Maison de ville', 'Maison de village', 'Propriété', 'Château', 'Immeuble', 'Péniche', 'Terrain', 'Terrain constructible', 'Parking', 'Box', 'Bureau', 'Local commercial', 'Commerce'];
 
   const ATOUTS = ['Terrasse', 'Jardin', 'Vue', 'Parquet d’origine', 'Cheminée', 'Verrière', 'Ascenseur', 'Cave', 'Parking', 'Dernier étage', 'Calme', 'Lumineux'];
 
@@ -610,8 +611,9 @@
         '<div style="display:flex;gap:12px;align-items:flex-start">' +
           '<span style="font-size:22px">🔒</span>' +
           '<div style="flex:1;min-width:0">' +
-            '<div style="font-weight:600">' + (brouillon ? 'Votre fiche est en préparation : complétez-la puis demandez sa mise en ligne.' : 'Votre bien est en cours de validation par l’agence.') + '</div>' +
+            '<div style="font-weight:600">' + (brouillon ? 'Votre bien est en préparation : complétez sa fiche puis demandez sa mise en ligne.' : 'Votre bien est en cours de validation par l’agence.') + '</div>' +
             '<p class="se-muted" style="margin:4px 0 0">' + (brouillon ? 'Ajoutez vos photos et informations, puis demandez sa mise en ligne.' : 'Dès qu’il sera validé, vous aurez accès au marché complet.') + '</p>' +
+            (brouillon && parseRoute().name !== 'mon-bien' ? '<a class="se-btn sm" style="margin-top:10px" href="#/mon-bien">Compléter mon bien</a>' : '') +
           '</div>' +
         '</div>' +
       '</div>';
@@ -648,8 +650,8 @@
         '<span style="font-size:22px">🔔</span>' +
         '<div style="flex:1;min-width:0">' +
           '<div style="font-weight:600">' + non.length + ' nouveau' + (non.length > 1 ? 'x' : '') + ' message' + (non.length > 1 ? 's' : '') + ' de l’agence</div>' +
-          '<div class="se-list" style="margin-top:8px">' + non.map((n) => '<div class="se-list-item" style="align-items:flex-start">' +
-            '<div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:500">' + esc(n.titre || 'Message') + '</div>' +
+          '<div class="se-list" style="margin-top:8px">' + non.map((n) => '<div class="se-list-item" style="align-items:flex-start;flex-wrap:wrap;gap:8px">' +
+            '<div style="flex:1 1 220px;min-width:0"><div style="font-size:13.5px;font-weight:500">' + esc(n.titre || 'Message') + '</div>' +
             '<p class="se-muted" style="margin:2px 0 0">' + esc(n.message || '') + '</p></div>' +
             '<button class="se-btn ghost sm" data-act="notif-lu" data-id="' + n.id + '">Marquer comme lu</button>' +
           '</div>').join('') + '</div>' +
@@ -732,7 +734,7 @@ function edStat(label, value) {
         '<div class="ed-card-body">' +
           '<span class="ed-card-type">' + esc(b.type) + ' · ' + esc(b.label) + '</span>' +
           '<span class="ed-card-title">' + esc(b.titre) + '</span>' +
-          '<span class="ed-card-foot" style="color:var(--color-taupe)">Finalisez votre adhésion pour voir ce bien</span>' +
+          '<span class="ed-card-foot" style="color:var(--color-taupe)">' + (membreValide() && state.monBien ? 'Visible dès que votre bien sera en ligne' : 'Finalisez votre adhésion pour voir ce bien') + '</span>' +
         '</div>' +
       '</div>';
     }
@@ -1733,7 +1735,7 @@ function edStat(label, value) {
     const chip = (name, value, label, checked, type) =>
       '<label class="se-chip" style="cursor:pointer"><input type="' + (type || 'radio') + '" name="' + name + '" value="' + esc(value) + '"' + (checked ? ' checked' : '') + ' style="margin-right:6px"/>' + esc(label) + '</label>';
     const ANNX = ['Balcon', 'Terrasse', 'Jardin', 'Parking', 'Cave', 'Ascenseur'];
-    const ETATS = ['Neuf', 'Bon état', 'À rénover'];
+    const ETATS = ['', 'À rénover', 'Bon état', 'Rénové'].concat(rec.etat && ['À rénover', 'Bon état', 'Rénové'].indexOf(rec.etat) === -1 ? [rec.etat] : []);
     const DPE = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
     return edHead('Ma recherche', 'Vos critères', 'Modifiez librement vos critères : ils sont mis à jour immédiatement.') +
@@ -1747,7 +1749,7 @@ function edStat(label, value) {
         '</div>' +
         '<h3 style="margin-top:20px">Type de bien</h3>' +
         '<div class="se-chips" style="margin-top:10px">' +
-          TYPES.map((t) => chip('type', t, t, (rec.type || (rec.types && rec.types[0])) === t)).join('') +
+          TYPES.map((t) => chip('type', t, t, (rec.types && rec.types.length ? rec.types : [rec.type]).indexOf(t) > -1, 'checkbox')).join('') +
         '</div>' +
         '<h3 style="margin-top:20px">Étage</h3>' +
         '<div class="se-form-grid" style="margin-top:10px">' +
@@ -1756,7 +1758,7 @@ function edStat(label, value) {
         '</div>' +
         '<h3 style="margin-top:20px">État du bien</h3>' +
         '<div class="se-chips" style="margin-top:10px">' +
-          ETATS.map((e) => chip('etat', e, e, rec.etat === e)).join('') +
+          ETATS.map((e) => chip('etat', e, e || 'Indifférent', (rec.etat || '') === e)).join('') +
         '</div>' +
         '<h3 style="margin-top:20px">DPE</h3>' +
         '<div class="se-chips" style="margin-top:10px">' +
@@ -1793,7 +1795,8 @@ function edStat(label, value) {
     if (c.surfaceMin && b.surface < c.surfaceMin * 0.9) return false;
     if (c.surfaceMax && b.surface > c.surfaceMax * 1.1) return false;
     if (c.piecesMin && (b.pieces || 0) < c.piecesMin) return false;
-    if (c.type && b.type && b.type !== c.type) return false;
+    const typesC = (c.types && c.types.length) ? c.types : (c.type ? [c.type] : []);
+    if (typesC.length && b.type && typesC.indexOf(b.type) === -1) return false;
     if (c.quartiers && c.quartiers.length && b.quartier && c.quartiers.indexOf(b.quartier) === -1) return false;
     if (etage != null && ((c.etageMin && etage < c.etageMin) || (c.etageMax && etage > c.etageMax))) return false;
     if (c.dpe && b.dpe && 'ABCDEFG'.indexOf(b.dpe) > 'ABCDEFG'.indexOf(c.dpe)) return false;
@@ -1816,7 +1819,7 @@ function edStat(label, value) {
   }
   function criteresMembreFormulaire(form) {
     const d = new FormData(form); const checked = (n) => Array.prototype.slice.call(form.querySelectorAll('input[name="' + n + '"]:checked')).map((x) => x.value);
-    return { prixMax: Number(d.get('prixMax')) || 0, piecesMin: Number(d.get('piecesMin')) || 0, surfaceMin: Number(d.get('surfaceMin')) || 0, surfaceMax: Number(d.get('surfaceMax')) || 0, type: String(d.get('type') || ''), quartiers: checked('quartier'), etageMin: Number(d.get('etageMin')) || 0, etageMax: Number(d.get('etageMax')) || 0, dpe: String(d.get('dpe') || ''), redhibitoires: checked('redhib') };
+    return { prixMax: Number(d.get('prixMax')) || 0, piecesMin: Number(d.get('piecesMin')) || 0, surfaceMin: Number(d.get('surfaceMin')) || 0, surfaceMax: Number(d.get('surfaceMax')) || 0, types: checked('type'), quartiers: checked('quartier'), etageMin: Number(d.get('etageMin')) || 0, etageMax: Number(d.get('etageMax')) || 0, dpe: String(d.get('dpe') || ''), redhibitoires: checked('redhib') };
   }
 
   function modifModal() {
@@ -2560,15 +2563,15 @@ function edStat(label, value) {
       const list = docs.filter((d) => d.type === key);
       const last = list[0];
       const statut = last
-        ? (last.statut === 'valide' ? '<span class="se-badge open">Validé</span>' : '<span class="se-badge warn">À vérifier</span>')
+        ? (last.statut === 'valide' ? '<span class="se-badge open">Validé</span>' : last.statut === 'refuse' ? '<span class="se-badge alert">Refusé, à remplacer</span>' : '<span class="se-badge warn">À vérifier</span>')
         : '<span class="se-badge muted">Non fourni</span>';
-      return '<div class="se-list-item">' +
-        '<div style="flex:1;min-width:0"><div style="font-size:14px">' + label + '</div>' +
-        '<div class="se-hint">' + (last ? esc(last.nom) + ' · ' + dateFR(last.cree) : aide) + '</div></div>' +
-        statut +
+      return '<div class="se-list-item" style="flex-wrap:wrap;gap:8px 10px">' +
+        '<div style="flex:1 1 180px;min-width:0"><div style="font-size:14px">' + label + '</div>' +
+        '<div class="se-hint" style="overflow-wrap:anywhere">' + (last ? esc(last.nom) + ' · ' + dateFR(last.cree) : aide) + '</div></div>' +
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">' + statut +
         (last ? '<a class="se-btn ghost sm" href="' + esc(last.fichier) + '" target="_blank" rel="noopener">Voir</a>' : '') +
         '<label class="se-btn ghost sm" style="margin:0;cursor:pointer">' + (last ? 'Remplacer' : 'Ajouter') +
-          '<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden data-doc="' + key + '"/></label>' +
+          '<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden data-doc="' + key + '"/></label></div>' +
       '</div>';
     };
 
@@ -3271,7 +3274,8 @@ function edStat(label, value) {
     if (kind === 'mon-recherche') {
       try {
         const checked = (name) => Array.prototype.slice.call(form.querySelectorAll('input[name="' + name + '"]:checked')).map((c) => c.value);
-        const type = String(data.get('type') || '');
+        const typesChoisis = checked('type');
+        const type = typesChoisis[0] || '';
         const payload = {
           prixMax: Number(data.get('prixMax')) || 0,
           piecesMin: Number(data.get('piecesMin')) || 0,
@@ -3279,7 +3283,7 @@ function edStat(label, value) {
           surfaceMax: Number(data.get('surfaceMax')) || 0,
           quartiers: checked('quartier'),
           type: type,
-          types: type ? [type] : [],
+          types: typesChoisis,
           etageMin: Number(data.get('etageMin')) || 0,
           etageMax: Number(data.get('etageMax')) || 0,
           etat: String(data.get('etat') || ''),

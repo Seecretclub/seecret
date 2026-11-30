@@ -359,6 +359,7 @@
   @media (max-width: 640px) {
     .se-form-grid, .se-grid { grid-template-columns: 1fr !important; }
     .cand-main { padding: 18px 16px 130px; }
+    .cand-foot { margin: 0 -16px -130px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
     .cand-choice { padding: 18px 16px; }
     .cand-estim-prix { font-size: 30px; }
     .cand-map { height: 140px; }
@@ -1006,7 +1007,7 @@
             '<input type="checkbox" data-consent' + (rep.verifs.consent ? ' checked' : '') + '/>' +
             '<span>J’accepte que Seecret utilise ces informations pour vérifier mon dossier, conformément aux <a href="donnees-personnelles.html">règles de confidentialité</a>.</span>' +
           '</label>' +
-          '<div class="se-note" style="margin-top:16px">Démonstration : les fichiers restent sur votre appareil, rien n’est envoyé à un serveur.</div>';
+          '<div class="se-note" style="margin-top:16px">Facultatif, mais cela accélère l’étude de votre dossier. Vos pièces sont transmises de façon sécurisée et ne sont visibles que par l’agence (JPG, PNG ou PDF, 10 Mo max).</div>';
       }
 
       if (id === 'recap') {
@@ -1186,7 +1187,7 @@
         '<span style="flex:0 0 20px">' + (fait ? ICONS.check : ICONS.file) + '</span>' +
         '<span style="flex:1"><b style="display:block;font-size:14px;color:var(--color-ink)">' + titre + '</b>' +
         '<span style="font-size:12.5px">' + (fait ? esc(fait) : aide) + '</span></span>' +
-        '<input type="file" hidden data-file="' + key + '"/>' +
+        '<input type="file" accept="image/*,application/pdf" hidden data-file="' + key + '"/>' +
         '<span class="se-btn ghost sm">' + (fait ? 'Remplacer' : 'Choisir') + '</span>' +
       '</label>';
     }
@@ -1308,6 +1309,7 @@
           if (!r.vous.tel || r.vous.tel.replace(/\D/g, '').length < 9) return 'Indiquez un téléphone valide.';
           return '';
         case 'verifs':
+          if (['identite', 'financement', 'bien'].some((k) => rep.verifs[k] === 'Envoi en cours…')) return 'Patientez, une pièce est en cours d’envoi.';
           if (!rep.verifs.consent) return 'Cochez la case pour envoyer votre dossier.';
           return '';
         default: return '';
@@ -1529,8 +1531,8 @@
       const file = e.target.getAttribute('data-file');
       if (file) {
         const f = e.target.files && e.target.files[0];
-        rep.verifs[file] = f ? f.name : '';
-        render();
+        e.target.value = '';
+        if (f) envoyerPiece(file, f);
       }
     });
 
@@ -1553,6 +1555,26 @@
       zone.classList.remove('dragover');
       envoyerPhotos(e.dataTransfer && e.dataTransfer.files);
     });
+
+    // Pièce justificative : envoyée tout de suite, de façon sécurisée ; le
+    // serveur la rattache à la fiche du candidat à l'envoi de la candidature.
+    async function envoyerPiece(type, f) {
+      rep.verifs[type] = 'Envoi en cours…'; erreur = ''; render();
+      const fd = new FormData(); fd.append('type', type); fd.append('fichier', f);
+      try {
+        const r = await fetch('/api/candidature/documents', { method: 'POST', body: fd });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'envoi impossible');
+        rep.verifs.jetons = rep.verifs.jetons || {};
+        rep.verifs.jetons[type] = d.jeton;
+        rep.verifs[type] = d.nom || f.name;
+      } catch (err) {
+        rep.verifs[type] = '';
+        if (rep.verifs.jetons) delete rep.verifs.jetons[type];
+        erreur = 'Pièce non envoyée : ' + err.message;
+      }
+      render();
+    }
 
     async function envoyerPhotos(files) {
       const list = Array.prototype.slice.call(files || []).slice(0, 8);
