@@ -4353,6 +4353,29 @@ function creneauLisible(c) {
   return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ' à ' + m[4] + ' h ' + m[5];
 }
 
+// Message au propriétaire, prêt à envoyer : l'agent le relit, le modifie s'il
+// veut, puis l'envoie (email) depuis la fiche de la demande de visite.
+function proprioDuBien(db, bien) { return bien && bien.leadId ? db.leads.find((l) => l.id === bien.leadId) : null; }
+function brouillonVisiteProprio(db, bien, creneauxTexte) {
+  const p = proprioDuBien(db, bien);
+  const appel = p && p.civilite === 'homme' ? 'Monsieur ' + (p.nom || '') : p && p.civilite === 'femme' ? 'Madame ' + (p.nom || '') : (p && p.prenom) || '';
+  const liste = creneauxTexte.filter(Boolean);
+  const quand = liste.length > 1 ? liste.slice(0, -1).join(', ') + ' ou ' + liste[liste.length - 1] : (liste[0] || '');
+  const agent = (p && agentDuMembre(db, p).nom) || DEFAULT_AGENT_NOM;
+  return 'Bonjour' + (appel ? ' ' + appel.trim() : '') + ',\n\n' +
+    'J’ai une demande de visite pour votre bien « ' + (bien.titre || 'votre bien') + ' » ' + (liste.length > 1 ? 'sur l’un de ces créneaux : ' : 'le ') + quand + '.\n\n' +
+    (liste.length > 1 ? 'Lequel vous conviendrait le mieux ? ' : 'Ce créneau vous convient-il ? ') + 'Une simple réponse à ce message suffit, je m’occupe du reste.\n\n' +
+    'Bien à vous,\n' + agent + '\nSeecret';
+}
+function emailTexteLibre(texte) {
+  return ['<!doctype html><html><body style="margin:0;padding:0;background:#faf9f7;font-family:Georgia,\'Times New Roman\',serif;">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:48px 16px;">',
+    '<div style="max-width:520px;width:100%;box-sizing:border-box;background:#ffffff;border:1px solid #eeebe6;border-radius:24px;padding:32px 24px;text-align:left;">',
+    '<div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#5f5a54;font-weight:600;margin-bottom:18px;">Seecret</div>',
+    '<p style="font-size:15px;line-height:1.7;color:#2b2724;margin:0;">' + escHtml(texte).replace(/\n/g, '<br>') + '</p>',
+    '</div></td></tr></table></body></html>'].join('');
+}
+
 app.post('/api/visites', requireAuth, (req, res) => {
   const body = req.body || {};
   const bienId = String(body.bienId || '');
@@ -4384,6 +4407,13 @@ app.post('/api/visites', requireAuth, (req, res) => {
   demande.note = note;
   demande.message = 'Créneaux proposés : ' + texteCreneaux + (note ? '\n' + note : '');
   demande.mandatId = mandat ? mandat.id : null;
+  if (!demande.messageProprio || !demande.messageProprio.envoyeLe) {
+    demande.messageProprio = { texte: brouillonVisiteProprio(req.db, bien, creneaux.length ? creneaux.map(creneauLisible) : [creneauLibre]), envoyeLe: null };
+  }
+  if (nouvelle && proprioDuBien(req.db, bien)) {
+    creerTacheDemande(req.db, demande, 'Prévenir le propriétaire : visite demandée sur « ' + (bien.titre || 'son bien') + ' » (message prêt)');
+    req.db.tasks[req.db.tasks.length - 1].sousType = 'message_proprio';
+  }
   if (nouvelle) {
     creerTacheDemande(req.db, demande, 'Demande de visite de ' + nomComplet(req.lead) + (mandat ? ' — mandat signé, visite à confirmer' : ' — mandat à signer'));
     logActivite(req.db, { leadId: bien.leadId || null, bienId: bienId, type: 'visite_demandee', auteur: nomComplet(req.lead) + ' (acquéreur)' });
@@ -4439,14 +4469,15 @@ app.post('/api/offres/:id/accepter', requireAdmin, (req, res) => {
   offre.statut = 'acceptee';
   offre.traiteeAt = nowISO();
   const bien = db.biens.find((b) => b.id === offre.bienId);
-  if (bien) bien.statut = 'sous-compromis';
+  // Offre acceptée = « Sous offre » ; l'agent passe « Sous compromis » à la signature.
+  if (bien && ['sous-compromis', 'vendu'].indexOf(bien.statut) === -1) bien.statut = 'sous-offre';
   logActivite(db, { leadId: bien ? bien.leadId : null, bienId: offre.bienId, type: 'offre_acceptee', auteur: 'Agent' });
-  db.offres.forEach((o) => { if (o.id !== offre.id && o.bienId === offre.bienId && o.statut === 'en_attente') { o.statut = 'refusee'; o.traiteeAt = nowISO(); } });
+  // Les autres offres en attente restent ouvertes (offres de secours).
   const demande = db.demandes.find((d) => d.offreId === offre.id);
   if (demande) {
     demande.statut = 'traitee';
     demande.traiteeAt = nowISO();
-    const tache = db.tasks.find((t) => t.demandeId === demande.id && t.statut === 'en_attente');
+    const tache = db.tasks.find((t) => t.demandeId === demande.id && t.statut === 'en_attente' && !t.sousType);
     if (tache) { tache.statut = 'terminee'; tache.traiteeAt = nowISO(); }
   }
   const acheteur = db.leads.find((l) => l.id === offre.leadId);
@@ -4471,7 +4502,7 @@ app.post('/api/offres/:id/refuser', requireAdmin, (req, res) => {
   if (demande) {
     demande.statut = 'traitee';
     demande.traiteeAt = nowISO();
-    const tache = db.tasks.find((t) => t.demandeId === demande.id && t.statut === 'en_attente');
+    const tache = db.tasks.find((t) => t.demandeId === demande.id && t.statut === 'en_attente' && !t.sousType);
     if (tache) { tache.statut = 'terminee'; tache.traiteeAt = nowISO(); }
   }
   const acheteurRef = db.leads.find((l) => l.id === offre.leadId);
@@ -8655,10 +8686,32 @@ app.get('/api/demandes', requireAdmin, (req, res) => {
     return Object.assign({}, d, {
       mandat: resumeMandat(actif || enCours),
       visitePossible: mandatPermetVisite(actif),
-      creneauxLisibles: (d.creneaux || []).map(creneauLisible)
+      creneauxLisibles: (d.creneaux || []).map(creneauLisible),
+      proprio: (() => { const b = db.biens.find((x) => x.id === d.bienId); const p = proprioDuBien(db, b); return p ? { nom: nomComplet(p), email: p.email || '', tel: p.tel || '' } : null; })()
     });
   });
   res.json({ ok: true, demandes: demandes, agenceManquants: agenceManquants() });
+});
+
+app.post('/api/demandes/:id/message-proprio', requireAdmin, async (req, res) => {
+  const db = readDb();
+  const d = db.demandes.find((x) => x.id === req.params.id && x.type === 'visite');
+  if (!d) return res.status(404).json({ error: 'Demande introuvable' });
+  const bien = db.biens.find((x) => x.id === d.bienId); const p = proprioDuBien(db, bien);
+  if (!p || !p.email) return res.status(400).json({ error: 'Le propriétaire n’a pas d’email enregistré.' });
+  const texte = String((req.body && req.body.texte) || '').trim().slice(0, 4000);
+  if (texte.length < 10) return res.status(400).json({ error: 'Le message est vide.' });
+  if (!mailer) return res.status(503).json({ error: 'Envoi d’email non configuré.' });
+  const auteur = nomComplet(req.lead) || DEFAULT_AGENT_NOM;
+  try {
+    await mailer.sendMail({ from: '"' + auteur.replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', to: p.email, replyTo: CONTACT_EMAIL,
+      subject: 'Demande de visite · ' + (bien.titre || 'votre bien'), html: emailTexteLibre(texte) });
+  } catch (err) { return res.status(502).json({ error: 'Email non envoyé : ' + err.message }); }
+  d.messageProprio = { texte: texte, envoyeLe: nowISO(), par: auteur };
+  db.tasks.filter((t) => t.demandeId === d.id && t.sousType === 'message_proprio' && t.statut === 'en_attente').forEach((t) => { t.statut = 'terminee'; t.traiteeAt = nowISO(); });
+  logActivite(db, { leadId: p.id, bienId: bien.id, type: 'visite_proprio_prevenu', auteur: auteur });
+  writeDb(db);
+  res.json({ ok: true, messageProprio: d.messageProprio });
 });
 
 app.patch('/api/demandes/:id', requireAdmin, (req, res) => {
@@ -8696,7 +8749,7 @@ app.post('/api/demandes/:id/decision', requireAdmin, async (req, res) => {
   const prenom = (lead && lead.prenom) || (d.nom || '').split(' ')[0] || '';
   const tel = lead ? (lead.tel || '') : '';
 
-  const tache = db.tasks.find((t) => t.demandeId === d.id && t.statut === 'en_attente');
+  const tache = db.tasks.find((t) => t.demandeId === d.id && t.statut === 'en_attente' && !t.sousType);
   if (tache) { tache.statut = 'terminee'; tache.traiteeAt = nowISO(); }
 
   let lien = originOf(req) + '/espace.html';
