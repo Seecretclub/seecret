@@ -2242,6 +2242,90 @@ app.post('/api/mes-selections/:id/vue', requireAuth, (req, res) => {
   res.json({ ok: true, ouverteLe: sel.ouverteLe });
 });
 
+// ---- Qualité des contacts : doublons et RGPD ----
+// Doublons : même email, ou même numéro de téléphone (9 derniers chiffres).
+// Fusionner = tout rattacher à la fiche gardée (recherches, biens, demandes,
+// offres, messages, propositions, sélections, historique, mandats), compléter
+// ses champs vides, puis archiver l'autre fiche (rien n'est supprimé).
+const telCle = (t) => { const d = String(t || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+function leadsActifs(db) { return db.leads.filter((l) => !l.archive && !l.demo && ROLES_STAFF.indexOf(roleOf(l)) === -1); }
+function resumeLead(db, l) {
+  return { id: l.id, nom: nomComplet(l), email: l.email || '', tel: l.tel || '', statut: l.statut || '', projet: l.projet || '', source: l.source || '', cree: l.cree || '',
+    recherches: db.recherches.filter((r) => r.clientId === l.id && !r.archive).length, biens: db.biens.filter((b) => b.leadId === l.id && !b.archive).length };
+}
+app.get('/api/leads/doublons', requireAdmin, (req, res) => {
+  const db = readDb(); const groupes = new Map();
+  leadsActifs(db).forEach((l) => {
+    const e = String(l.email || '').trim().toLowerCase(); const t = telCle(l.tel);
+    if (e) { const k = 'email:' + e; groupes.set(k, (groupes.get(k) || []).concat([l])); }
+    if (t) { const k = 'tel:' + t; groupes.set(k, (groupes.get(k) || []).concat([l])); }
+  });
+  const vus = new Set(); const liste = [];
+  groupes.forEach((ls, k) => {
+    if (ls.length < 2) return;
+    const sig = ls.map((l) => l.id).sort().join('|'); if (vus.has(sig)) return; vus.add(sig);
+    liste.push({ cle: k, type: k.split(':')[0], leads: ls.map((l) => resumeLead(db, l)) });
+  });
+  res.json({ ok: true, groupes: liste });
+});
+app.post('/api/leads/fusion', requireAdmin, (req, res) => {
+  const db = readDb(); const body = req.body || {};
+  const A = db.leads.find((l) => l.id === body.garder); const B = db.leads.find((l) => l.id === body.fusionner);
+  if (!A || !B || A.id === B.id) return res.status(400).json({ error: 'Choisissez deux fiches différentes.' });
+  if (ROLES_STAFF.indexOf(roleOf(A)) > -1 || ROLES_STAFF.indexOf(roleOf(B)) > -1) return res.status(400).json({ error: 'Impossible de fusionner un compte de l’équipe.' });
+  const remplacer = (liste, champs) => (liste || []).forEach((x) => champs.forEach((c) => { if (x[c] === B.id) x[c] = A.id; }));
+  remplacer(db.recherches, ['clientId', 'leadId']); remplacer(db.biens, ['leadId']); remplacer(db.demandes, ['leadId', 'clientId']);
+  remplacer(db.offres, ['leadId', 'clientId']); remplacer(db.messages, ['leadId']); remplacer(db.selections, ['leadId']);
+  remplacer(db.activites, ['leadId']); remplacer(db.mandats, ['leadId']); remplacer(db.notifications, ['leadId']); remplacer(db.tasks, ['leadId', 'clientId']);
+  // Une seule proposition par bien et par acquéreur : on garde la plus avancée.
+  const rang = { propose: 0, interesse: 1, refuse: 1, visite: 2, offre: 3 };
+  (db.propositions || []).filter((p) => p.leadId === B.id).forEach((p) => {
+    const q = db.propositions.find((x) => x.leadId === A.id && x.bienId === p.bienId);
+    if (!q) { p.leadId = A.id; p.nom = nomComplet(A); return; }
+    if ((rang[p.retour] || 0) > (rang[q.retour] || 0)) Object.assign(q, { retour: p.retour, motif: p.motif, siBaisse: p.siBaisse || q.siBaisse });
+    p.fusionne = true;
+  });
+  db.propositions = (db.propositions || []).filter((p) => !p.fusionne);
+  completerFiche(A, B, ['id', 'cree', 'statut', 'role', 'archive', 'archiveLe', 'archivePar', 'archiveMotif']);
+  A.suivis = Array.from(new Set([].concat(A.suivis || [], B.suivis || [])));
+  A.documents = [].concat(A.documents || [], B.documents || []);
+  const ordre = ['accepte', 'en_attente', 'suspendu', 'refuse'];
+  const iA = ordre.indexOf(A.statut); const iB = ordre.indexOf(B.statut);
+  if (iB > -1 && (iA === -1 || iB < iA)) A.statut = B.statut;
+  B.archive = true; B.archiveLe = nowISO(); B.archivePar = nomComplet(req.lead); B.archiveMotif = 'Fusionné avec ' + nomComplet(A); B.fusionneDans = A.id;
+  logActivite(db, { leadId: A.id, type: 'fusion', auteur: nomComplet(req.lead), detail: 'Fiche « ' + nomComplet(B) + ' » fusionnée dans celle-ci' });
+  writeDb(db);
+  res.json({ ok: true, garde: resumeLead(db, A) });
+});
+// RGPD : un prospect sans aucun échange depuis 3 ans doit être supprimé ou
+// anonymisé (recommandation CNIL). Les membres acceptés restent tant que leur
+// compte vit. L'anonymisation est irréversible : elle est toujours confirmée.
+const RGPD_JOURS = 3 * 365;
+app.get('/api/leads/rgpd', requireAdmin, (req, res) => {
+  const db = readDb(); const derniere = {};
+  const noter = (id, at) => { if (id && at && (!derniere[id] || at > derniere[id])) derniere[id] = at; };
+  (db.activites || []).forEach((a) => noter(a.leadId, a.at)); (db.messages || []).forEach((m) => noter(m.leadId, m.at));
+  (db.demandes || []).forEach((d) => noter(d.leadId, d.cree)); (db.offres || []).forEach((o) => noter(o.leadId, o.cree));
+  const now = Date.now();
+  const liste = db.leads.filter((l) => !l.anonymiseLe && !l.demo && ROLES_STAFF.indexOf(roleOf(l)) === -1 && l.statut !== 'accepte')
+    .map((l) => { const d = derniere[l.id] || l.majLe || l.cree || ''; return Object.assign(resumeLead(db, l), { derniere: d, jours: d ? Math.floor((now - Date.parse(d)) / 864e5) : 99999 }); })
+    .filter((x) => x.jours >= RGPD_JOURS).sort((a, b) => b.jours - a.jours);
+  res.json({ ok: true, seuilJours: RGPD_JOURS, leads: liste });
+});
+app.post('/api/leads/:id/anonymiser', requireAdmin, (req, res) => {
+  const db = readDb(); const l = db.leads.find((x) => x.id === req.params.id);
+  if (!l) return res.status(404).json({ error: 'Lead introuvable' });
+  if (ROLES_STAFF.indexOf(roleOf(l)) > -1) return res.status(400).json({ error: 'Impossible d’anonymiser un compte de l’équipe.' });
+  if (!(req.body && req.body.confirmer === true)) return res.status(400).json({ error: 'Confirmation requise.' });
+  ['prenom', 'nom', 'email', 'tel', 'adresse', 'raisonSociale', 'siren', 'representant', 'notes', 'notesLibres'].forEach((k) => { if (l[k] !== undefined) l[k] = ''; });
+  l.prenom = 'Contact'; l.nom = 'anonymisé'; l.documents = []; l.anonymiseLe = nowISO();
+  if (!l.archive) { l.archive = true; l.archiveLe = nowISO(); l.archivePar = nomComplet(req.lead); l.archiveMotif = 'Anonymisé (RGPD)'; }
+  (db.messages || []).filter((m) => m.leadId === l.id).forEach((m) => { m.texte = '[message supprimé — RGPD]'; });
+  logActivite(db, { leadId: l.id, type: 'anonymisation', auteur: nomComplet(req.lead), detail: 'Données personnelles anonymisées (RGPD)' });
+  writeDb(db);
+  res.json({ ok: true });
+});
+
 // Étapes de découverte vues par le membre (fenêtre de bienvenue, visite guidée).
 app.post('/api/membre/onboarding', requireAuth, (req, res) => {
   const etape = String((req.body && req.body.etape) || '');
