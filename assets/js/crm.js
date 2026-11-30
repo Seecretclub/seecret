@@ -1778,7 +1778,7 @@
         '<div class="se-nav-label">Suivi</div>' +
         '<nav class="se-nav se-nav-more">' +
           nav('visites', r.name, 'calendar', 'Planning') +
-          nav('offres', r.name, 'tag', 'Propositions', offresNouvelles() || '') +
+          nav('offres', r.name, 'tag', 'Offres', offresNouvelles() || '') +
           nav('taches', r.name, 'check', 'Tâches', tachesOuvertes().length || '') +
           nav('verifications', r.name, 'check', 'Vérifications', verifEnAttente() || '') +
           nav('messages', r.name, 'chat', 'Messages', messagesNonLus() || '') +
@@ -1811,7 +1811,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', visites: 'Planning', offres: 'Propositions → Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', visites: 'Planning', offres: 'Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -6554,44 +6554,50 @@
   // le bien (etapeProposition) — puis l'offre comme 4e étape (déjà existante).
   const PROPOSITION_COLS = [['a_presenter', 'À présenter'], ['presentee', 'Présentée'], ['reponse_recue', 'Réponse reçue']];
 
+  // Offres : les offres reçues, regroupées par bien. Accepter ou refuser se
+  // confirme en deux temps (l'acquéreur est prévenu par email). Le suivi « à qui
+  // le bien a été proposé et ce qu'il en a pensé » est sur la fiche du bien
+  // (Retours acquéreurs).
   function viewOffres() {
-    const list = state.offres.slice().sort((a, b) => (a.cree < b.cree ? 1 : -1));
-    const biensOuverts = (state.biensServeur || []).concat(state.biens).filter((b) => b.statut === 'ouvert' || b.statut === 'avant-premiere');
-    const colonne = (k) => biensOuverts.filter((b) => (b.etapeProposition || (k === 'a_presenter' ? '' : null)) === k || (k === 'a_presenter' && !b.etapeProposition));
-    const carteBien = (b) => '<div class="se-list-item">' +
-      '<a href="#/bien/' + b.id + '" style="flex:1;min-width:0"><div style="font-size:13.5px">' + esc(b.titre) + '</div>' +
-      '<div class="se-hint">' + esc(b.ref) + ' · ' + euro(b.prix) + '</div></a>' +
-      '<select class="se-select" style="width:auto" data-act="proposition-deplacer" data-id="' + b.id + '">' +
-        PROPOSITION_COLS.map(([k, l]) => '<option value="' + k + '"' + ((b.etapeProposition || 'a_presenter') === k ? ' selected' : '') + '>' + l + '</option>').join('') +
-      '</select></div>';
-    const board = '<div class="se-card"><h3>Propositions (post-visite, avant l’offre écrite)</h3>' +
-      '<div class="se-grid cols-3" style="gap:14px;margin-top:10px;align-items:start">' +
-        PROPOSITION_COLS.map(([k, l]) => {
-          const items = colonne(k);
-          return '<div><div class="se-kicker" style="margin-bottom:8px">' + esc(l) + ' (' + items.length + ')</div>' +
-            (items.length ? items.map(carteBien).join('') : '<p class="se-muted" style="font-size:13px">Aucun bien.</p>') + '</div>';
-        }).join('') +
-      '</div></div>';
-    return head('Négociation', 'Propositions → Offres', 'De la présentation du bien jusqu’à la décision sur l’offre.') +
-      board +
-      '<div class="se-card" style="padding:8px 16px;margin-top:18px"><h3 style="padding:8px 0 0">Offres (4e étape)</h3><div class="se-table-wrap"><table class="se-table"><thead><tr><th>Bien</th><th>Client</th><th>Montant</th><th>Écart</th><th>Date</th><th>Statut</th><th></th></tr></thead><tbody>' +
-      list.map((o) => {
-        const b = bien(o.bienId);
-        const c = client(o.clientId);
-        // L'offre est faite sur le prix affiché (HAI) : écart calculé sur ce prix,
-        // avec l'équivalent net vendeur à transmettre au propriétaire.
-        const ref = o.prixAffiche || (b ? haiPour(b, c) : 0);
-        const delta = ref ? Math.round(((o.montant - ref) / ref) * 1000) / 10 : 0;
-        const net = o.montantNet || (b ? Math.round(o.montant / (1 + tauxPour(b, c) / 100)) : 0);
-        return '<tr><td><a href="#/bien/' + o.bienId + '" style="color:inherit">' + esc(b ? b.titre : '—') + '</a></td>' +
-          '<td>' + esc(nomClient(c)) + '</td><td><b>' + euro(o.montant) + '</b> <span class="se-hint">HAI</span>' + (net ? '<div class="se-hint">soit ' + euro(net) + ' net vendeur</div>' : '') + '</td>' +
-          '<td class="' + (delta < 0 ? '' : '') + '">' + (delta > 0 ? '+' : '') + delta + ' %</td>' +
-          '<td class="se-hint">' + dFR(o.cree) + '</td><td>' + statutOffre(o.statut) + '</td>' +
-          '<td>' + (o.statut === 'recue' || o.statut === 'en_attente' || o.statut === 'contre'
-            ? '<div class="se-row" style="gap:6px"><button class="se-btn ghost sm" data-act="offre-refusee" data-id="' + o.id + '">Refuser</button><button class="se-btn sm" data-act="offre-acceptee" data-id="' + o.id + '">Accepter</button></div>'
-            : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div></div>';
+    const onglet = state.__offresOnglet || 'attente';
+    const toutes = state.offres.slice().sort((a, b) => (a.cree < b.cree ? 1 : -1));
+    const enAttente = (o) => o.statut === 'recue' || o.statut === 'en_attente' || o.statut === 'contre';
+    const liste = onglet === 'attente' ? toutes.filter(enAttente) : toutes;
+    const parBien = {};
+    liste.forEach((o) => { (parBien[o.bienId] = parBien[o.bienId] || []).push(o); });
+    const arme = state.__offreArme || '';
+    const ligne = (o) => {
+      const b = bien(o.bienId); const c = client(o.clientId);
+      const ref = o.prixAffiche || (b ? haiPour(b, c) : 0);
+      const delta = ref ? Math.round(((o.montant - ref) / ref) * 1000) / 10 : 0;
+      const net = o.montantNet || (b ? Math.round(o.montant / (1 + tauxPour(b, c) / 100)) : 0);
+      const st = { recue: ['warn', 'À traiter'], en_attente: ['warn', 'À traiter'], contre: ['', 'Contre-offre'], acceptee: ['open', 'Acceptée'], refusee: ['muted', 'Refusée'] }[o.statut] || ['', o.statut];
+      const actions = enAttente(o)
+        ? (arme === 'acc:' + o.id
+            ? '<div class="of-confirm"><span>Accepter ' + euro(o.montant) + ' ? ' + esc(nomClient(c)) + ' sera prévenu et le bien passera « Sous offre ».</span><button class="se-btn sm" data-act="offre-acceptee" data-id="' + o.id + '">Confirmer</button><button class="se-btn ghost sm" data-act="offre-desarmer">Annuler</button></div>'
+            : arme === 'ref:' + o.id
+              ? '<div class="of-confirm"><span>Refuser cette offre ? ' + esc(nomClient(c)) + ' sera prévenu.</span><button class="se-btn danger sm" data-act="offre-refusee" data-id="' + o.id + '">Confirmer le refus</button><button class="se-btn ghost sm" data-act="offre-desarmer">Annuler</button></div>'
+              : '<div class="of-actions"><button class="se-btn ghost sm" data-act="offre-armer" data-id="ref:' + o.id + '">Refuser</button><button class="se-btn sm" data-act="offre-armer" data-id="acc:' + o.id + '">Accepter</button></div>')
+        : '';
+      return '<div class="of-ligne"><div class="of-qui">' + (c ? '<a href="#/client/' + esc(c.id) + '">' + esc(nomClient(c)) + '</a>' : esc(o.nom || 'Acquéreur')) + '<span class="se-hint">' + dFR(o.cree) + '</span></div>' +
+        '<div class="of-montant"><b>' + euro(o.montant) + '</b> <span class="se-hint">HAI</span>' + (net ? '<div class="se-hint">soit ' + euro(net) + ' net vendeur · ' + (delta > 0 ? '+' : '') + delta + ' %</div>' : '') +
+          (o.message ? '<div class="se-hint" style="font-style:italic">« ' + esc(o.message) + ' »</div>' : '') + '</div>' +
+        '<span class="se-badge ' + st[0] + '">' + st[1] + '</span>' + actions + '</div>';
+    };
+    const cartes = Object.keys(parBien).map((bid) => {
+      const b = bien(bid); const os = parBien[bid];
+      return '<div class="se-card of-bien"><div class="se-card-head"><div style="min-width:0"><h3 style="overflow-wrap:anywhere">' + esc(b ? b.titre : 'Bien') + '</h3>' +
+          '<span class="se-hint">' + (b ? euro(b.prix) + ' net vendeur · ' : '') + os.length + ' offre' + (os.length > 1 ? 's' : '') + '</span></div>' +
+          (b ? '<a class="se-btn ghost sm" href="#/bien/' + esc(b.id) + '">Fiche et retours acquéreurs</a>' : '') + '</div>' +
+        os.map(ligne).join('') + '</div>';
+    }).join('');
+    const nAtt = toutes.filter(enAttente).length;
+    return head('Négociation', 'Offres', 'Les offres faites par les membres, regroupées par bien.') +
+      '<div class="se-tabs" style="margin-bottom:16px"><a href="#" data-act="offres-onglet" data-id="attente" class="' + (onglet === 'attente' ? 'active' : '') + '">À traiter<span>' + nAtt + '</span></a>' +
+        '<a href="#" data-act="offres-onglet" data-id="toutes" class="' + (onglet === 'toutes' ? 'active' : '') + '">Toutes<span>' + toutes.length + '</span></a></div>' +
+      (cartes || '<div class="se-card se-empty"><div class="se-empty-title">' + (onglet === 'attente' ? 'Aucune offre à traiter' : 'Aucune offre pour l’instant') + '</div><p>Les offres faites par les membres depuis leur espace arrivent ici.</p></div>');
   }
+
 
   /* ---------------------------------- tâches ------------------------------ */
 
@@ -8941,7 +8947,11 @@
       const v = state.visites.find((x) => x.id === id);
       if (v) { v.statut = 'annulee'; commit(); toast('Visite annulée.'); }
     },
+    'offres-onglet': (el, id) => { state.__offresOnglet = id; state.__offreArme = ''; render(); },
+    'offre-armer': (el, id) => { state.__offreArme = id; render(); },
+    'offre-desarmer': () => { state.__offreArme = ''; render(); },
     'offre-acceptee': (el, id) => {
+      state.__offreArme = '';
       const o = state.offres.find((x) => x.id === id);
       if (!o) return;
       o.statut = 'acceptee';
@@ -8954,6 +8964,7 @@
       toast('Offre acceptée. Le bien passe « Sous offre » ; les autres offres restent en attente.', 'ok');
     },
     'offre-refusee': (el, id) => {
+      state.__offreArme = '';
       const o = state.offres.find((x) => x.id === id);
       if (!o) return;
       o.statut = 'refusee';
