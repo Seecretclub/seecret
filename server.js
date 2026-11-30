@@ -2118,6 +2118,38 @@ app.get('/api/mon-rapport', requireAuth, (req, res) => {
   res.json({ ok: true, rapport: { donnees: d, texte: texteRapportVendeur(d), dernier: b.dernierRapport || null } });
 });
 
+// ---- Alertes de pilotage (tableau de bord) ----
+// Mandats qui arrivent à échéance sous 10 jours (ou échus depuis moins de 7),
+// acquéreurs membres sans aucune action depuis 30 jours, compromis dont la
+// condition de prêt n'est pas levée.
+function alertesPilotage(db) {
+  const J = 864e5; const now = Date.now();
+  const proche = (d) => { const t = Date.parse(d || ''); return !isNaN(t) && t <= now + 10 * J && t >= now - 7 * J; };
+  const nomLead = (id) => { const l = db.leads.find((x) => x.id === id); return l ? nomComplet(l) : 'Membre'; };
+  const mandats = (db.mandats || []).filter((m) => m.statut === 'signe' && proche(m.expireLe))
+    .map((m) => ({ type: 'recherche', leadId: m.leadId, nom: nomLead(m.leadId), numero: m.numero || '', fin: m.expireLe }))
+    .concat(db.biens.filter((b) => !b.archive && b.statut !== 'vendu' && b.mandatVente && proche(b.mandatVente.fin))
+      .map((b) => ({ type: 'vente', bienId: b.id, nom: b.titre || b.adresse || 'Bien', numero: b.mandatVente.numero || '', fin: b.mandatVente.fin })))
+    .sort((a, b) => String(a.fin).localeCompare(String(b.fin)));
+  const derniere = {};
+  const noter = (id, at) => { if (id && at && (!derniere[id] || at > derniere[id])) derniere[id] = at; };
+  (db.activites || []).forEach((a) => noter(a.leadId, a.at));
+  (db.messages || []).forEach((m) => noter(m.leadId, m.at));
+  (db.demandes || []).forEach((d) => noter(d.leadId, d.cree));
+  (db.offres || []).forEach((o) => noter(o.leadId, o.cree));
+  (db.propositions || []).forEach((p) => noter(p.leadId, p.majLe || p.at));
+  const inactifs = db.leads.filter((l) => !l.archive && !l.demo && l.statut === 'accepte' && l.projet !== 'vendeur')
+    .map((l) => { const d = derniere[l.id] || l.cree || ''; return { leadId: l.id, nom: nomComplet(l), derniere: d, jours: d ? Math.floor((now - Date.parse(d)) / J) : 999 }; })
+    .filter((x) => x.jours >= 30).sort((a, b) => b.jours - a.jours);
+  const compromis = db.biens.filter((b) => !b.archive && b.statut === 'sous-compromis' && !(b.compromis && (b.compromis.conditionPret === false || b.compromis.pretObtenu)))
+    .map((b) => { const lim = b.compromis && b.compromis.pretLimite; return { bienId: b.id, nom: b.titre || b.adresse || 'Bien', date: (b.compromis && b.compromis.date) || '', pretLimite: lim || '', joursRestants: lim ? Math.ceil((Date.parse(lim) - now) / J) : null }; })
+    .sort((a, b) => (a.joursRestants == null ? 9999 : a.joursRestants) - (b.joursRestants == null ? 9999 : b.joursRestants));
+  return { mandats: mandats, inactifs: inactifs, compromis: compromis };
+}
+app.get('/api/alertes', requireAdmin, (req, res) => {
+  res.json(Object.assign({ ok: true }, alertesPilotage(readDb())));
+});
+
 // Étapes de découverte vues par le membre (fenêtre de bienvenue, visite guidée).
 app.post('/api/membre/onboarding', requireAuth, (req, res) => {
   const etape = String((req.body && req.body.etape) || '');
@@ -3553,6 +3585,16 @@ app.patch('/api/biens/:id', requireAdmin, (req, res) => {
   }
   ['surface', 'pieces', 'chambres', 'sdb', 'charges', 'surfaceExterieur'].forEach((k) => { if (body[k] !== undefined) bien[k] = Math.max(0, Number(body[k]) || 0); });
   if (typeof body.ascenseur === 'boolean') bien.ascenseur = body.ascenseur;
+  // Mandat de vente Seecret (pour l'alerte d'échéance) et suivi du compromis.
+  const dateOk = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '';
+  if (body.mandatVente && typeof body.mandatVente === 'object') {
+    const mv = body.mandatVente;
+    bien.mandatVente = { type: ['simple', 'exclusif', 'semi-exclusif'].indexOf(mv.type) > -1 ? mv.type : '', numero: String(mv.numero || '').slice(0, 40), debut: dateOk(mv.debut), fin: dateOk(mv.fin) };
+  }
+  if (body.compromis && typeof body.compromis === 'object') {
+    const c = body.compromis;
+    bien.compromis = { date: dateOk(c.date), conditionPret: c.conditionPret !== false, pretLimite: dateOk(c.pretLimite), pretObtenu: !!c.pretObtenu };
+  }
   if (body.prix !== undefined) changerPrixNet(bien, body.prix, nomComplet(req.lead) || 'Agent', 'CRM');
   if (body.tauxHonoraires !== undefined) bien.tauxHonoraires = tauxValide(body.tauxHonoraires);
   if (Array.isArray(body.annexes)) bien.annexes = body.annexes.map(String);
