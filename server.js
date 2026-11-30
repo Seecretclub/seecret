@@ -1480,6 +1480,33 @@ const upload = multer({
   }
 });
 
+// Photos compressées à l'envoi : une photo de téléphone (3 à 10 Mo) devient un
+// JPEG d'au plus 2000 px de côté (~300 à 600 Ko), sans perte visible à l'écran.
+// Disque et trafic divisés par ~10. Les PDF ne sont pas touchés ; une image que
+// sharp ne sait pas lire (HEIC d'iPhone, par exemple) est gardée telle quelle.
+let SHARP = null;
+try { SHARP = require('sharp'); SHARP.cache(false); } catch (e) { console.warn('[photos] sharp indisponible, photos non compressées :', e.message); }
+async function compresserPhotos(req, res, next) {
+  if (!SHARP) return next();
+  for (const f of (req.files || [])) {
+    if (!/^image\//i.test(f.mimetype || '')) continue;
+    const dest = f.path.replace(/\.[^./\\]*$/, '') + '-c.jpg';
+    try {
+      await SHARP(f.path, { failOn: 'none' }).rotate()
+        .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 82, mozjpeg: true }).toFile(dest);
+      const avant = fs.statSync(f.path).size; const apres = fs.statSync(dest).size;
+      if (apres > 0 && apres < avant) {
+        fs.unlinkSync(f.path);
+        f.path = dest; f.filename = path.basename(dest); f.mimetype = 'image/jpeg'; f.size = apres;
+      } else fs.unlinkSync(dest);
+    } catch (e) {
+      try { fs.unlinkSync(dest); } catch (x) { /* rien */ }
+    }
+  }
+  next();
+}
+
 // Les photos des biens restent publiques (emails, catalogue), mais une pièce
 // d'identité, un justificatif de financement ou un titre de propriété n'est
 // servi qu'à son propriétaire et à l'agence.
@@ -2867,7 +2894,7 @@ app.patch('/api/mon-bien', requireAuth, (req, res) => {
 // Une fois le bien validé par l'agent, le membre ne modifie plus ses photos :
 // il écrit à son agent, qui les gère depuis le CRM.
 const PHOTOS_VERROUILLEES = 'Vos photos ont été validées par votre agent : écrivez-lui pour les modifier.';
-app.post('/api/mon-bien/photos', requireAuth, upload.array('photos', 8), (req, res) => {
+app.post('/api/mon-bien/photos', requireAuth, upload.array('photos', 8), compresserPhotos, (req, res) => {
   const b = bienDuMembre(req.db, req.lead);
   if (b.validation === 'valide') {
     (req.files || []).forEach((f) => { try { fs.unlinkSync(f.path); } catch (e) { /* déjà absent */ } });
@@ -3110,7 +3137,7 @@ app.get('/api/biens', requireAdmin, (req, res) => {
 
 // Photos d'un bien, gérées par l'agent depuis le CRM (ajout ici ; ordre et
 // suppression via PATCH /api/biens/:id { photos }).
-app.post('/api/biens/:id/photos', requireAdmin, upload.array('photos', 8), (req, res) => {
+app.post('/api/biens/:id/photos', requireAdmin, upload.array('photos', 8), compresserPhotos, (req, res) => {
   const db = readDb();
   const bien = db.biens.find((b) => b.id === req.params.id);
   const fichiers = (req.files || []).filter((f) => /^image\//i.test(f.mimetype));
@@ -8404,7 +8431,7 @@ app.post('/api/membres/renvoyer', requireAdmin, async (req, res) => {
 });
 
 // Photos envoyées pendant la candidature (avant création du compte).
-app.post('/api/candidature/photos', upload.array('photos', 8), (req, res) => {
+app.post('/api/candidature/photos', upload.array('photos', 8), compresserPhotos, (req, res) => {
   const urls = (req.files || []).map((f) => '/uploads/' + f.filename);
   res.json({ ok: true, photos: urls });
 });
