@@ -2169,8 +2169,8 @@
     if (QUALITE_CHARGE || (!force && QUALITE && Date.now() - QUALITE_AT < 120000)) return;
     QUALITE_CHARGE = true;
     try {
-      const [rd, rr] = await Promise.all([fetch('/api/leads/doublons'), fetch('/api/leads/rgpd')]);
-      if (rd.ok && rr.ok) { QUALITE = { doublons: (await rd.json()).groupes || [], rgpd: (await rr.json()).leads || [] }; QUALITE_AT = Date.now(); }
+      const [rd, rr] = await Promise.all([fetch('/api/leads/doublons'), fetch('/api/leads/relances')]);
+      if (rd.ok && rr.ok) { QUALITE = { doublons: (await rd.json()).groupes || [], relances: (await rr.json()).leads || [] }; QUALITE_AT = Date.now(); }
     } catch (e) { /* hors ligne */ }
     QUALITE_CHARGE = false;
     if ((state.filtres.leadType || '') === 'qualite') render();
@@ -2198,18 +2198,13 @@
             '</div>';
         }).join('') + '</div>';
     }).join('');
-    const rgpd = QUALITE.rgpd.map((l) => {
-      const k = 'anon|' + l.id;
-      return '<div class="se-qual-ligne"><div class="se-qual-txt"><a href="#/client/srv-' + esc(l.id) + '"><b>' + esc(l.nom || 'Sans nom') + '</b></a><span>' + infos(l) + ' · aucun échange depuis ' + Math.floor(l.jours / 365) + ' ans' + (l.derniere ? ' (' + dFR(l.derniere) + ')' : '') + '</span></div>' +
-        (arme === k ? '<div class="se-qual-confirm danger"><p><b>Irréversible.</b> Nom, email, téléphone, adresse, notes, documents et textes des messages de ce contact seront effacés définitivement. La fiche est archivée sous « Contact anonymisé » et les statistiques restent justes.</p><div><button class="se-btn sm danger" data-act="qual-anonymiser" data-id="' + esc(l.id) + '">Anonymiser définitivement</button><button class="se-btn ghost sm" data-act="qual-annuler">Annuler</button></div></div>'
-          : '<div class="se-qual-actions"><button class="se-btn ghost sm" data-act="qual-armer" data-id="' + esc(k) + '">Anonymiser…</button></div>') + '</div>';
-    }).join('');
+    const relances = QUALITE.relances.map((l) => '<a class="se-qual-ligne se-qual-lien' + (l.depasse ? ' urgent' : '') + '" href="#/client/srv-' + esc(l.id) + '"><div class="se-qual-txt"><b>' + esc(l.nom || 'Sans nom') + '</b><span>' + infos(l) + '</span><span>Dernier échange ' + (l.derniere ? 'le ' + dFR(l.derniere) : 'inconnu') + ' · ' + (l.depasse ? '<b>3 ans dépassés depuis le ' + dFR(l.echeance) + ', à relancer en priorité</b>' : 'à relancer avant le ' + dFR(l.echeance)) + '</span></div><span class="se-journee-fleche" aria-hidden="true">›</span></a>').join('');
     return '<div class="se-card"><div class="se-card-head"><h3>Doublons possibles</h3><span class="se-muted">' + QUALITE.doublons.length + ' groupe' + (QUALITE.doublons.length > 1 ? 's' : '') + '</span></div>' +
         '<p class="se-hint">Fiches qui partagent le même email ou le même numéro de téléphone. Choisissez la fiche à garder, puis fusionnez les autres dedans.</p>' +
         (groupes || '<p class="se-hint">Aucun doublon détecté.</p>') + '</div>' +
-      '<div class="se-card" style="margin-top:18px"><div class="se-card-head"><h3>Contacts à anonymiser (RGPD)</h3><span class="se-muted">' + QUALITE.rgpd.length + '</span></div>' +
-        '<p class="se-hint">Prospects et candidats non membres sans aucun échange depuis 3 ans. La CNIL recommande de supprimer ou d’anonymiser leurs données passé ce délai. Les membres acceptés n’apparaissent pas ici.</p>' +
-        (rgpd || '<p class="se-hint">Aucun contact concerné pour l’instant.</p>') + '</div>';
+      '<div class="se-card" style="margin-top:18px"><div class="se-card-head"><h3>Contacts à relancer</h3><span class="se-muted">' + QUALITE.relances.length + '</span></div>' +
+        '<p class="se-hint">Prospects et candidats non membres sans échange depuis 30 mois ou plus. Tous vos contacts sont conservés : la règle CNIL est de les recontacter avant 3 ans sans échange, et une réponse relance le délai. Cette liste alimentera les mails de requalification automatiques.</p>' +
+        (relances || '<p class="se-hint">Aucun contact à relancer pour l’instant.</p>') + '</div>';
   }
   async function chargerAlertes() {
     if (ALERTES_CHARGE || (ALERTES && Date.now() - ALERTES_AT < 120000)) return;
@@ -5670,10 +5665,10 @@
         '<a href="#" data-act="filtre" data-id="leadType:manuel" class="' + (leadType === 'manuel' ? 'active' : '') + '">Leads Manuels<span>' + count('manuel') + '</span></a>' +
         '<a href="#" data-act="filtre" data-id="leadType:prospecter" class="' + (leadType === 'prospecter' ? 'active' : '') + '">À prospecter<span>' + nbProspecter + '</span></a>' +
         '<a href="#" data-act="filtre" data-id="leadType:archives" class="' + (leadType === 'archives' ? 'active' : '') + '">Archivés<span>' + archivees('clients').length + '</span></a>' +
-        '<a href="#" data-act="filtre" data-id="leadType:qualite" class="' + (leadType === 'qualite' ? 'active' : '') + '">Doublons &amp; RGPD<span>' + (QUALITE ? QUALITE.doublons.length + QUALITE.rgpd.length : '·') + '</span></a>' +
+        '<a href="#" data-act="filtre" data-id="leadType:qualite" class="' + (leadType === 'qualite' ? 'active' : '') + '">Doublons &amp; relances<span>' + (QUALITE ? QUALITE.doublons.length + QUALITE.relances.length : '·') + '</span></a>' +
       '</div>';
     if (leadType === 'qualite') {
-      return head('Prospection', 'Doublons & RGPD', 'Fusionnez les fiches en double et anonymisez les contacts trop anciens.', '') + ongletsLeads + viewQualite();
+      return head('Prospection', 'Doublons & relances', 'Fusionnez les fiches en double et repérez les contacts à relancer.', '') + ongletsLeads + viewQualite();
     }
     if (leadType === 'archives') {
       return head('Prospection', 'Leads archivés', 'Rien n’est supprimé : chaque lead garde son historique et peut être restauré.', '') + ongletsLeads + viewArchives('lead');
@@ -8404,16 +8399,6 @@
         const j = await r.json().catch(() => ({}));
         if (!r.ok) { toast(j.error || 'Fusion impossible', 'error'); el.disabled = false; return; }
         state.__qualArme = ''; toast('Fiches fusionnées');
-        await syncServeur(); await chargerQualite(true); render();
-      } catch (e) { toast('Connexion perdue', 'error'); el.disabled = false; }
-    },
-    'qual-anonymiser': async (el, id) => {
-      el.disabled = true;
-      try {
-        const r = await fetch('/api/leads/' + encodeURIComponent(id) + '/anonymiser', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmer: true }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) { toast(j.error || 'Anonymisation impossible', 'error'); el.disabled = false; return; }
-        state.__qualArme = ''; toast('Contact anonymisé');
         await syncServeur(); await chargerQualite(true); render();
       } catch (e) { toast('Connexion perdue', 'error'); el.disabled = false; }
     },
