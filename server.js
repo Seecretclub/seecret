@@ -228,6 +228,7 @@ function readDb() {
   db.offMarket = (db.offMarket && !Array.isArray(db.offMarket) && typeof db.offMarket === 'object') ? db.offMarket : {};
   db.activites = Array.isArray(db.activites) ? db.activites : [];
   db.rappels = Array.isArray(db.rappels) ? db.rappels : [];
+  db.propositions = Array.isArray(db.propositions) ? db.propositions : [];
   db.notifications = Array.isArray(db.notifications) ? db.notifications : [];
   // Migration : relie chaque bien/recherche à son lead (leadId) via l'email si manquant.
   db.biens.forEach((b) => {
@@ -1891,6 +1892,121 @@ app.post('/api/suivis/:bienId', requireAuth, (req, res) => {
   res.json({ ok: true, suivi: !deja, suivis: req.lead.suivis, suiveurs: b.suiveurs >= SEUIL_POPULARITE ? b.suiveurs : 0 });
 });
 
+// ---- Retours acquéreurs sur un bien ----
+// Chaque fois qu'un bien est proposé à un acquéreur (WhatsApp, email, téléphone,
+// plateforme), une « proposition » garde son retour. Les signaux de la plateforme
+// complètent : suivre le bien = intéressé, demande de visite = visite, offre =
+// offre. Une proposition restée sans retour 5 jours compte « sans réponse ».
+const RETOURS = ['propose', 'interesse', 'refuse', 'visite', 'offre'];
+const MOTIFS_REFUS = ['Prix', 'Emplacement', 'Surface', 'Étage', 'Travaux', 'Agencement', 'Extérieur', 'Déjà trouvé', 'Autre'];
+const SANS_REPONSE_JOURS = 5;
+function retoursBien(db, b) {
+  const lignes = new Map();
+  const cle = (p) => p.leadId ? 'l:' + p.leadId : 'c:' + (p.clientCrm || p.id);
+  (db.propositions || []).filter((p) => p.bienId === b.id).forEach((p) => lignes.set(cle(p), Object.assign({}, p)));
+  const lead = (id) => db.leads.find((l) => l.id === id);
+  const ajouter = (leadId, canal, at) => {
+    const k = 'l:' + leadId;
+    if (lignes.has(k)) return lignes.get(k);
+    const l = lead(leadId); if (!l || leadId === b.leadId) return null;
+    const p = { id: 'auto-' + leadId, bienId: b.id, leadId: leadId, nom: nomComplet(l), canal: canal, at: at || '', retour: 'propose', auto: true };
+    lignes.set(k, p); return p;
+  };
+  db.leads.forEach((l) => { if ((l.suivis || []).indexOf(b.id) > -1) { const p = ajouter(l.id, 'plateforme'); if (p) p.suit = true; } });
+  (db.demandes || []).filter((d) => d.type === 'visite' && d.bienId === b.id && d.leadId).forEach((d) => { const p = ajouter(d.leadId, 'plateforme', d.cree); if (p) { p.visite = true; p.visiteFaite = p.visiteFaite || !!d.rdv; } });
+  (db.offres || []).filter((o) => o.bienId === b.id && o.leadId && !o.demo).forEach((o) => { const p = ajouter(o.leadId, 'plateforme', o.cree); if (p) p.offre = true; });
+  const maintenant = Date.now();
+  const liste = Array.from(lignes.values()).map((p) => {
+    let etat = p.retour || 'propose';
+    if (p.offre || etat === 'offre') etat = 'offre';
+    else if (etat === 'refuse') etat = 'refuse';
+    else if (p.visite || etat === 'visite') etat = 'visite';
+    else if (etat === 'propose' && p.suit) etat = 'interesse';
+    if (etat === 'propose' && p.at && maintenant - Date.parse(p.at) > SANS_REPONSE_JOURS * 864e5) etat = 'sans_reponse';
+    return Object.assign(p, { etat: etat });
+  }).sort((a, b2) => String(b2.majLe || b2.at || '').localeCompare(String(a.majLe || a.at || '')));
+  const n = (f) => liste.filter(f).length;
+  return {
+    liste: liste,
+    stats: {
+      proposes: liste.length,
+      interesses: n((p) => ['interesse', 'visite', 'offre'].indexOf(p.etat) > -1),
+      enAttente: n((p) => p.etat === 'propose'),
+      sansReponse: n((p) => p.etat === 'sans_reponse'),
+      refus: n((p) => p.etat === 'refuse'),
+      visites: n((p) => !!p.visite || p.retour === 'visite'),
+      offres: n((p) => p.etat === 'offre'),
+      siBaisse: n((p) => !!p.siBaisse),
+      motifs: liste.filter((p) => p.etat === 'refuse' && p.motif).reduce((acc, p) => { acc[p.motif] = (acc[p.motif] || 0) + 1; return acc; }, {})
+    }
+  };
+}
+app.get('/api/biens/:id/retours', requireAdmin, (req, res) => {
+  const db = readDb();
+  const b = db.biens.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'Bien introuvable' });
+  res.json(Object.assign({ ok: true, motifs: MOTIFS_REFUS }, retoursBien(db, b)));
+});
+// Proposer un bien à un acquéreur (une seule ligne par acquéreur et par bien).
+app.post('/api/biens/:id/propositions', requireAdmin, (req, res) => {
+  const db = readDb();
+  const b = db.biens.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'Bien introuvable' });
+  const body = req.body || {};
+  const leadId = db.leads.some((l) => l.id === body.leadId) ? String(body.leadId) : '';
+  const clientCrm = leadId ? '' : String(body.clientCrm || '').slice(0, 60);
+  const nom = String(body.nom || '').trim().slice(0, 80) || (leadId ? nomComplet(db.leads.find((l) => l.id === leadId)) : '');
+  if (!leadId && !clientCrm) return res.status(400).json({ error: 'Acquéreur manquant.' });
+  if (leadId && leadId === b.leadId) return res.status(400).json({ error: 'C’est le propriétaire de ce bien.' });
+  const canal = ['whatsapp', 'email', 'telephone', 'plateforme', 'visite'].indexOf(body.canal) > -1 ? body.canal : 'email';
+  let p = db.propositions.find((x) => x.bienId === b.id && (leadId ? x.leadId === leadId : x.clientCrm === clientCrm));
+  if (p) { p.canal = canal; p.at = nowISO(); }
+  else { p = { id: uid('pp'), bienId: b.id, leadId: leadId, clientCrm: clientCrm, nom: nom, canal: canal, at: nowISO(), retour: 'propose', motif: '', siBaisse: false, par: nomComplet(req.lead) }; db.propositions.push(p); }
+  logActivite(db, { leadId: leadId || b.leadId, bienId: b.id, type: 'proposition', auteur: nomComplet(req.lead), detail: 'Proposé à ' + nom + ' (' + canal + ')' });
+  writeDb(db);
+  res.json(Object.assign({ ok: true, proposition: p, motifs: MOTIFS_REFUS }, retoursBien(db, b)));
+});
+// Noter le retour d'un acquéreur (une ligne automatique devient une vraie proposition).
+app.patch('/api/biens/:id/retours', requireAdmin, (req, res) => {
+  const db = readDb();
+  const b = db.biens.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'Bien introuvable' });
+  const body = req.body || {};
+  let p = db.propositions.find((x) => x.bienId === b.id && x.id === body.id);
+  if (!p && /^auto-/.test(String(body.id || ''))) {
+    const leadId = String(body.id).slice(5); const l = db.leads.find((x) => x.id === leadId);
+    if (!l) return res.status(404).json({ error: 'Acquéreur introuvable' });
+    p = { id: uid('pp'), bienId: b.id, leadId: leadId, clientCrm: '', nom: nomComplet(l), canal: 'plateforme', at: nowISO(), retour: 'propose', motif: '', siBaisse: false, par: nomComplet(req.lead) };
+    db.propositions.push(p);
+  }
+  if (!p) return res.status(404).json({ error: 'Proposition introuvable' });
+  if (RETOURS.indexOf(body.retour) > -1) p.retour = body.retour;
+  if (typeof body.motif === 'string') p.motif = MOTIFS_REFUS.indexOf(body.motif) > -1 ? body.motif : '';
+  if (typeof body.siBaisse === 'boolean') p.siBaisse = body.siBaisse;
+  if (typeof body.note === 'string') p.note = body.note.slice(0, 300);
+  if (p.retour !== 'refuse') p.motif = '';
+  p.majLe = nowISO();
+  logActivite(db, { leadId: p.leadId || b.leadId, bienId: b.id, type: 'retour_acquereur', auteur: nomComplet(req.lead), detail: (p.nom || 'Acquéreur') + ' : ' + p.retour + (p.motif ? ' (' + p.motif + ')' : '') + (p.siBaisse ? ' · si baisse de prix' : '') });
+  writeDb(db);
+  res.json(Object.assign({ ok: true, motifs: MOTIFS_REFUS }, retoursBien(db, b)));
+});
+// Le membre donne lui-même son avis sur un bien du catalogue (« pas pour moi »).
+app.post('/api/catalogue/:bienId/avis', requireAuth, (req, res) => {
+  const db = req.db;
+  const b = db.biens.find((x) => x.id === req.params.bienId);
+  if (!bienSurPlateforme(b) || b.leadId === req.lead.id) return res.status(404).json({ error: 'Bien introuvable.' });
+  const body = req.body || {};
+  let p = db.propositions.find((x) => x.bienId === b.id && x.leadId === req.lead.id);
+  if (!p) { p = { id: uid('pp'), bienId: b.id, leadId: req.lead.id, clientCrm: '', nom: nomComplet(req.lead), canal: 'plateforme', at: nowISO(), retour: 'propose', motif: '', siBaisse: false, par: 'Membre' }; db.propositions.push(p); }
+  const annuler = body.avis === 'annuler';
+  if (annuler) { p.retour = 'propose'; p.motif = ''; p.siBaisse = false; }
+  else { p.retour = 'refuse'; p.motif = MOTIFS_REFUS.indexOf(body.motif) > -1 ? body.motif : 'Autre'; p.siBaisse = !!body.siBaisse; }
+  p.majLe = nowISO(); p.parMembre = true;
+  logActivite(db, { leadId: req.lead.id, bienId: b.id, type: 'retour_acquereur', auteur: nomComplet(req.lead), detail: annuler ? 'Avis retiré' : 'Pas pour moi (' + p.motif + ')' + (p.siBaisse ? ' · reviendrait si le prix baisse' : '') });
+  writeDb(db);
+  res.json({ ok: true, avis: annuler ? null : { motif: p.motif, siBaisse: p.siBaisse }, motifs: MOTIFS_REFUS });
+});
+
 // Étapes de découverte vues par le membre (fenêtre de bienvenue, visite guidée).
 app.post('/api/membre/onboarding', requireAuth, (req, res) => {
   const etape = String((req.body && req.body.etape) || '');
@@ -2852,7 +2968,10 @@ app.get('/api/catalogue', requireAuth, (req, res) => {
   // sont des étapes internes au suivi de la vente par l'agence (CRM).
   const biens = db.biens.filter((b) => bienSurPlateforme(b) && (!monBien || b.id !== monBien.id));
   const reduit = aVenduChezNous(db, req.lead);
-  res.json({ ok: true, biens: biens.map((b) => bienCatalogue(b, req.lead, reduit)) });
+  // Avis « pas pour moi » déjà donnés par ce membre (pour réafficher son choix).
+  const avis = {};
+  (req.db.propositions || []).filter((p) => p.leadId === req.lead.id && p.retour === 'refuse' && p.parMembre).forEach((p) => { avis[p.bienId] = { motif: p.motif, siBaisse: !!p.siBaisse }; });
+  res.json({ ok: true, biens: biens.map((b) => bienCatalogue(b, req.lead, reduit)), avis: avis, motifsAvis: MOTIFS_REFUS });
 });
 
 app.patch('/api/mon-bien', requireAuth, (req, res) => {
@@ -3454,6 +3573,18 @@ app.post('/api/biens/:id/envoi', requireAdmin, async (req, res) => {
       });
       emailEnvoye = true;
     } catch (err) { emailErreur = (err && err.message) || 'Erreur SMTP'; }
+  }
+  // Chaque envoi réussi compte comme une proposition de ce bien à cet acquéreur.
+  if (emailEnvoye) {
+    const l = db.leads.find((x) => (x.email || '').toLowerCase() === email.toLowerCase());
+    if (!l || l.id !== bien.leadId) {
+      db.propositions = Array.isArray(db.propositions) ? db.propositions : [];
+      let p = db.propositions.find((x) => x.bienId === bien.id && (l ? x.leadId === l.id : x.clientCrm === email.toLowerCase()));
+      if (p) { p.canal = 'email'; p.at = nowISO(); }
+      else db.propositions.push({ id: uid('pp'), bienId: bien.id, leadId: l ? l.id : '', clientCrm: l ? '' : email.toLowerCase(), nom: l ? nomComplet(l) : (nom || email), canal: 'email', at: nowISO(), retour: 'propose', motif: '', siBaisse: false, par: nomComplet(req.lead) });
+      logActivite(db, { leadId: l ? l.id : bien.leadId, bienId: bien.id, type: 'proposition', auteur: nomComplet(req.lead), detail: 'Envoyé par email à ' + (l ? nomComplet(l) : (nom || email)) });
+      writeDb(db);
+    }
   }
   res.json({ ok: true, emailEnvoye, emailErreur });
 });

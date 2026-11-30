@@ -657,7 +657,19 @@
     '</div>';
   }
 
-  function edStat(label, value) {
+  // « Pas pour moi » : le membre dit pourquoi un bien ne lui convient pas (et s'il
+// reviendrait si le prix baissait). Son agent voit ce retour sur la fiche du bien.
+function blocAvis(b) {
+  const deja = (state.avis || {})[b.id];
+  if (deja) return '<p class="se-hint" style="margin-top:10px">Vous avez indiqué « pas pour moi » (' + esc(deja.motif) + (deja.siBaisse ? ', à reconsidérer si le prix baisse' : '') + '). <a href="javascript:;" data-act="avis-envoyer" data-id="' + b.id + '" data-annuler="1">Annuler</a></p>';
+  if (state.__avisOuvert !== b.id) return '<button class="se-btn ghost block" style="margin-top:8px" data-act="avis-ouvrir" data-id="' + b.id + '">Pas pour moi</button>';
+  const motifs = state.motifsAvis || ['Prix', 'Emplacement', 'Surface', 'Étage', 'Travaux', 'Agencement', 'Extérieur', 'Déjà trouvé', 'Autre'];
+  return '<div class="se-note" style="margin-top:10px"><div style="font-weight:500;margin-bottom:8px">Qu’est-ce qui ne vous convient pas ?</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px">' + motifs.map((m) => '<button type="button" class="se-btn sm ' + (state.__avisMotif === m ? '' : 'ghost') + '" data-act="avis-motif" data-motif="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div>' +
+    '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" data-act="avis-baisse"' + (state.__avisBaisse ? ' checked' : '') + '/> Je le reconsidérerais si le prix baissait</label>' +
+    '<div style="display:flex;gap:8px;margin-top:10px"><button class="se-btn sm" data-act="avis-envoyer" data-id="' + b.id + '"' + (state.__avisMotif ? '' : ' disabled') + '>Envoyer</button><button class="se-btn ghost sm" data-act="avis-ouvrir" data-id="' + b.id + '">Annuler</button></div></div>';
+}
+function edStat(label, value) {
     return '<div><div class="ed-kicker" style="margin:0">' + esc(label) + '</div><div style="font-size:14px;font-weight:500">' + value + '</div></div>';
   }
 
@@ -1102,6 +1114,7 @@
                   ? '<div class="se-note" style="margin-top:16px">Complétez votre fiche à 100 % pour débloquer les photos, les visites et les offres.</div>' +
                     '<a class="se-btn block" style="margin-top:10px" href="#/mon-bien">Compléter ma fiche</a>'
                   : '<button class="se-btn ' + (suivi ? 'soft' : 'ghost') + ' block" style="margin-top:12px;gap:8px" data-act="suivre" data-id="' + b.id + '">' + bookmarkSvg(suivi) + (suivi ? 'Enregistré' : 'Suivre ce bien') + '</button>' +
+                    blocAvis(b) +
                     (ouvertAuxVisites
                       ? '<button class="se-btn block" style="margin-top:8px" data-act="visite-open" data-id="' + b.id + '">Demander une visite</button>' +
                         '<button class="se-btn ghost block" style="margin-top:8px" data-act="offre-open" data-id="' + b.id + '">Faire une offre</button>'
@@ -2001,7 +2014,7 @@
       state.__menuOuvert = false;
       state.__tour = null;
       try { const b = await API.get('/api/mon-bien'); state.monBien = b.bien ? Object.assign({ mien: true }, b.bien) : null; } catch (e) { /* pas de bien */ }
-      try { const c = await API.get('/api/catalogue'); state.biens = c.biens || []; } catch (e) { /* catalogue indisponible */ }
+      try { const c = await API.get('/api/catalogue'); state.biens = c.biens || []; state.avis = c.avis || {}; state.motifsAvis = c.motifsAvis || state.motifsAvis; } catch (e) { /* catalogue indisponible */ }
       try { const r = await API.get('/api/mon-recherche'); state.recherche = Object.assign({}, state.recherche, r.recherche); } catch (e) { /* pas de recherche */ }
       try { const d = await API.get('/api/documents'); state.docs = d.documents || []; } catch (e) { /* pas de docs */ }
       try { const n = await API.get('/api/mes-notifications'); state.mesNotifications = n.notifications || []; } catch (e) { /* pas de notifications */ }
@@ -2742,6 +2755,19 @@
       if (i > -1) { biens[i].statutDemande = versOuvert ? 'ouvert' : 'avant-premiere'; writeBiens(biens); }
       commit();
       toast(versOuvert ? 'Demande envoyée à votre agent : passage en visite possible.' : 'Demande de retour en avant-première envoyée.');
+    },
+    'avis-ouvrir': (el, id) => { state.__avisOuvert = state.__avisOuvert === id ? null : id; state.__avisMotif = ''; state.__avisBaisse = false; commit(); },
+    'avis-motif': (el) => { state.__avisMotif = el.getAttribute('data-motif'); commit(); },
+    'avis-baisse': () => { state.__avisBaisse = !state.__avisBaisse; commit(); },
+    'avis-envoyer': async (el, id) => {
+      const corps = id && el.getAttribute('data-annuler') ? { avis: 'annuler' } : { avis: 'pas_pour_moi', motif: state.__avisMotif || 'Autre', siBaisse: !!state.__avisBaisse };
+      try {
+        const r = await API.send('POST', '/api/catalogue/' + encodeURIComponent(id) + '/avis', corps);
+        state.avis = state.avis || {};
+        if (r.avis) state.avis[id] = r.avis; else delete state.avis[id];
+        state.__avisOuvert = null; commit();
+        toast(r.avis ? 'Merci, votre agent en tient compte pour vos prochaines propositions.' : 'Avis retiré.', 'ok');
+      } catch (e) { toast((e && e.message) || 'Action impossible pour le moment.', 'warn'); }
     },
     'suivre': async (el, id) => {
       // Mise à jour immédiate à l'écran, puis confirmation par le serveur
