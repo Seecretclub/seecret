@@ -659,6 +659,20 @@
 
   // « Pas pour moi » : le membre dit pourquoi un bien ne lui convient pas (et s'il
 // reviendrait si le prix baissait). Son agent voit ce retour sur la fiche du bien.
+// Rapport vendeur : le travail fait en discrétion autour de son bien.
+function blocRapport() {
+  const R = state.rapport; if (!R || !R.texte) return '';
+  const t = R.donnees.total || {};
+  return '<div class="se-divider"></div><span class="ed-kicker">Le point sur votre bien</span>' +
+    '<p style="margin:8px 0 0">' + esc(R.texte.resume) + '</p>' +
+    '<div class="ed-j-chiffres" style="margin-top:10px">' +
+      '<div><b>' + num(t.proposes || 0) + '</b><span>acquéreur' + ((t.proposes || 0) > 1 ? 's' : '') + ' qualifié' + ((t.proposes || 0) > 1 ? 's' : '') + ' l’ont reçu</span></div>' +
+      '<div><b>' + num(t.interesses || 0) + '</b><span>intéressé' + ((t.interesses || 0) > 1 ? 's' : '') + '</span></div>' +
+    '</div>' +
+    (R.texte.retours ? '<p class="se-hint" style="margin:10px 0 0">' + esc(R.texte.retours) + '</p>' : '') +
+    (R.texte.baisse ? '<p class="se-hint" style="margin:4px 0 0">' + esc(R.texte.baisse) + '</p>' : '') +
+    (R.dernier ? '<p class="se-hint" style="margin:8px 0 0">Dernier rapport envoyé le ' + esc(dateFR(R.dernier)) + '. Le prochain arrive automatiquement dans 4 semaines.</p>' : '');
+}
 function blocAvis(b) {
   const deja = (state.avis || {})[b.id];
   if (deja) return '<p class="se-hint" style="margin-top:10px">Vous avez indiqué « pas pour moi » (' + esc(deja.motif) + (deja.siBaisse ? ', à reconsidérer si le prix baisse' : '') + '). <a href="javascript:;" data-act="avis-envoyer" data-id="' + b.id + '" data-annuler="1">Annuler</a></p>';
@@ -1534,12 +1548,13 @@ function edStat(label, value) {
           '<div><b>' + num(mb.visitesDemandees) + '</b><span>visite' + (mb.visitesDemandees > 1 ? 's demandées' : ' demandée') + '</span></div>' +
           '<div><b>' + num(mb.visitesConfirmees) + '</b><span>confirmée' + (mb.visitesConfirmees > 1 ? 's' : '') + '</span></div>' +
           '<div><b>' + num(mb.offres) + '</b><span>offre' + (mb.offres > 1 ? 's reçues' : ' reçue') + '</span></div>' +
-        '</div></div>' : '') +
+        '</div>' + blocRapport() + '</div>' : '') +
       '</div>' +
     '</section>';
   }
   async function chargerJournal() {
     try { state.journal = await API.get('/api/mon-journal'); } catch (e) { /* journal indisponible */ }
+    try { const r = await API.get('/api/mon-rapport'); state.rapport = r.rapport || null; } catch (e) { state.rapport = null; }
   }
 
   // ---- Fenêtre de discussion avec l'agent (hors du rendu principal, pour ne
