@@ -4511,16 +4511,17 @@ async function appelSocieteinfo(nomComplet, societe, siren) {
   if (!fournisseurConfigure('SOCIETEINFO_API_KEY')) return { statut: 'non_configure' };
   if (!siren && !societe) return { statut: 'vide' };
   try {
-    const base = 'https://societeinfo.com/app/rest/api/v2/contacts.json';
-    const url = siren
-      ? base + '/' + encodeURIComponent(siren) + '?' + new URLSearchParams({ key: process.env.SOCIETEINFO_API_KEY, withemail: 'true' }).toString()
-      : base + '?' + new URLSearchParams({ key: process.env.SOCIETEINFO_API_KEY, name: societe, withemail: 'true' }).toString();
-    const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    // L'API ne cherche les contacts que par SIREN (contacts.json/<siren>) : sans
+    // SIREN, on le retrouve d'abord gratuitement dans l'annuaire des entreprises.
+    if (!siren) siren = await sirenParRaisonSociale(societe);
+    if (!siren) return { statut: 'vide', detail: 'SIREN introuvable pour « ' + String(societe).slice(0, 60) + ' »' };
+    const url = 'https://societeinfo.com/app/rest/api/v2/contacts.json/' + encodeURIComponent(siren) + '?' + new URLSearchParams({ withemail: 'true' }).toString();
+    const r = await fetch(url, { headers: { 'X-API-KEY': process.env.SOCIETEINFO_API_KEY }, signal: AbortSignal.timeout(15000) });
     const data = await r.json().catch(() => ({}));
-    // Vérifié en conditions réelles : un quota dépassé renvoie un HTTP 403 avec
-    // success:false et errorCode "API_MAX_MATCH_EXCEEDED" — PAS un 402/429.
+    // Quota dépassé : HTTP 403 avec errorCode "API_MAX_MATCH_EXCEEDED" (pas 402/429).
     if (r.status === 402 || r.status === 429 || (data && data.errorCode === 'API_MAX_MATCH_EXCEEDED')) return { statut: 'epuise' };
-    if (!r.ok) return { statut: 'erreur' };
+    if (r.status === 404) return { statut: 'vide' };
+    if (!r.ok) return { statut: 'erreur', detail: 'HTTP ' + r.status + (data && (data.errorCode || data.message) ? ' · ' + String(data.errorCode || data.message).slice(0, 80) : '') };
     const cible = normaliserNom(nomComplet);
     const contacts = Array.isArray(data.contacts) ? data.contacts : [];
     let hit = contacts.find((c) => normaliserNom(((c.firstName || '') + ' ' + (c.lastName || '')).trim()) === cible && String(c.level_code || '').toUpperCase() === 'DIRIGEANT');
@@ -4529,7 +4530,18 @@ async function appelSocieteinfo(nomComplet, societe, siren) {
     const generique = (data.company && (data.company.generic_email || data.company.generic_phone)) ? data.company : null;
     if (generique) return { statut: 'trouve', email: generique.generic_email || '', telephone: generique.generic_phone || '', source: 'Societeinfo (générique société, pas nominatif)' };
     return { statut: 'vide' };
-  } catch (e) { return { statut: 'erreur' }; }
+  } catch (e) { return { statut: 'erreur', detail: String(e.message || e).slice(0, 80) }; }
+}
+// SIREN d'une société à partir de sa raison sociale (annuaire officiel, gratuit) :
+// on ne garde qu'un résultat dont le nom correspond exactement.
+async function sirenParRaisonSociale(nom) {
+  try {
+    const r = await sireneFetch('https://recherche-entreprises.api.gouv.fr/search?q=' + encodeURIComponent(nom) + '&page=1&per_page=5', { signal: AbortSignal.timeout(15000) });
+    const data = await r.json().catch(() => ({}));
+    const cible = normaliserNom(nom).replace(/[^a-z0-9]/g, '');
+    const hit = (data.results || []).find((e) => normaliserNom(e.nom_raison_sociale || e.nom_complet || '').replace(/[^a-z0-9]/g, '') === cible);
+    return hit ? String(hit.siren) : '';
+  } catch (e) { return ''; }
 }
 
 // Vérifié en conditions réelles le 2026-11-18 : l'endpoint réel est /batch
@@ -4634,15 +4646,23 @@ const OUTILS_COORD = [
   { id: 'dropcontact', nom: 'Dropcontact', cle: 'DROPCONTACT_API_KEY', site: 'https://app.dropcontact.com', solde: async () => { const r = await fetch('https://api.dropcontact.com/v1/account/credits', { headers: { 'X-Access-Token': process.env.DROPCONTACT_API_KEY }, signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); return Number(d.credits); } },
   { id: 'fullenrich', nom: 'FullEnrich', cle: 'FULLENRICH_API_KEY', site: 'https://app.fullenrich.com', solde: async () => { const r = await fetch('https://app.fullenrich.com/api/v2/account/credits', { headers: { Authorization: 'Bearer ' + process.env.FULLENRICH_API_KEY }, signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); return Number(d.balance); } },
   { id: 'datagma', nom: 'Datagma', cle: 'DATAGMA_API_KEY', site: 'https://app.datagma.com' },
-  { id: 'societeinfo', nom: 'Société Info', cle: 'SOCIETEINFO_API_KEY', site: 'https://societeinfo.com/app' }
+  { id: 'societeinfo', nom: 'Société Info', cle: 'SOCIETEINFO_API_KEY', site: 'https://societeinfo.com/app', solde: async () => {
+    // Consultation du solde : gratuite d'après la doc (apikeyinfo.json).
+    const r = await fetch('https://societeinfo.com/app/rest/api/v2/apikeyinfo.json', { headers: { 'X-API-KEY': process.env.SOCIETEINFO_API_KEY }, signal: AbortSignal.timeout(10000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('HTTP ' + r.status + (d.errorCode || d.message ? ' · ' + (d.errorCode || d.message) : ''));
+    const v = d.totalAvailableCredits != null ? d.totalAvailableCredits : (d.result && d.result.totalAvailableCredits);
+    if (v == null) throw new Error('réponse inattendue');
+    return Number(v);
+  } }
 ];
 const moisCourant = () => new Date().toISOString().slice(0, 7);
 function creditsLus(id) { return (RS && cacheLu('credits', id)) || { utilises: {}, dernier: null, max: null, solde: null }; }
-function creditsNoter(id, statut, solde) {
+function creditsNoter(id, statut, solde, detail) {
   if (!RS) return;
   const c = creditsLus(id);
   c.utilises = c.utilises || {};
-  if (statut && statut !== 'non_configure') { const m = moisCourant(); c.utilises[m] = (c.utilises[m] || 0) + 1; c.dernier = { statut: statut, at: nowISO() }; }
+  if (statut && statut !== 'non_configure') { const m = moisCourant(); c.utilises[m] = (c.utilises[m] || 0) + 1; c.dernier = { statut: statut, at: nowISO(), detail: detail ? String(detail).slice(0, 120) : '' }; }
   if (typeof solde === 'number' && isFinite(solde)) { c.solde = solde; c.soldeLe = nowISO(); c.max = Math.max(c.max || 0, solde); }
   RS.cacheSet.run('credits', id, nowISO(), JSON.stringify(c));
 }
@@ -4687,7 +4707,7 @@ app.post('/api/radar/fiche/:id/coordonnees', requireAdmin, async (req, res) => {
     const o = OUTILS_COORD.find((x) => x.id === id);
     let r;
     try { r = await appelOutilCoord(id, nomD, p.nom, p.siren); } catch (e) { r = { statut: 'erreur' }; }
-    creditsNoter(id, r.statut);
+    creditsNoter(id, r.statut, null, r.detail);
     etapes.push({ fournisseur: o.nom, id: id, statut: r.statut, email: r.email || '', telephone: r.telephone || '', source: r.source || '' });
     if (r.statut === 'trouve') { trouves.push(r); if (!toutEssayer) break; }
   }
@@ -4721,7 +4741,7 @@ async function coordonneesPro(nomComplet, societe, siren) {
   for (const f of fournisseurs) {
     const r = await f.fn();
     const o = OUTILS_COORD.find((x) => x.nom.replace(/\s/g, '').toLowerCase() === f.nom.toLowerCase());
-    if (o) creditsNoter(o.id, r.statut);
+    if (o) creditsNoter(o.id, r.statut, null, r.detail);
     etapes.push({ fournisseur: f.nom, statut: r.statut });
     if (r.statut === 'trouve') return { ok: true, trouve: true, email: r.email, telephone: r.telephone, source: r.source, etapes: etapes };
   }
