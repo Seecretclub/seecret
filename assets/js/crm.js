@@ -7150,13 +7150,12 @@
           '</div><button class="se-btn" type="submit" style="margin-top:16px">Enregistrer</button>' +
         '</form>' +
         '<div class="se-grid" style="gap:18px">' +
-          '<div class="se-card"><h3>Données</h3><p class="se-muted">Tout est stocké dans ce navigateur.</p>' +
+          '<div class="se-card"><h3>Données</h3><p class="se-muted">Exports des fiches affichées dans le CRM. Les données sont enregistrées sur le serveur.</p>' +
             '<div class="se-grid" style="margin-top:12px;gap:8px">' +
               '<button class="se-btn ghost block" data-act="export-clients">Exporter les clients (CSV)</button>' +
               '<button class="se-btn ghost block" data-act="export-biens">Exporter les biens (CSV)</button>' +
               '<button class="se-btn ghost block" data-act="export-json">Sauvegarde complète (JSON)</button>' +
               '<label class="se-btn ghost block" style="cursor:pointer">Restaurer un JSON<input type="file" accept="application/json" hidden data-upload="import"/></label>' +
-              '<button class="se-btn danger block" data-act="reset">Réinitialiser le CRM</button>' +
             '</div>' +
           '</div>' +
           (state.moi && state.moi.role === 'superadmin' ? '<div class="se-card"><h3>Sauvegarde du serveur</h3><p class="se-muted">Toute la base (leads, biens, recherches, messages…) et toutes les photos et documents, en un fichier à garder chez vous. Contient des données personnelles : à conserver en lieu sûr.</p>' +
@@ -9076,11 +9075,6 @@
       toast('Export biens prêt.');
     },
     'export-json': () => { download('seecret-crm.json', JSON.stringify(state, null, 2), 'application/json'); toast('Sauvegarde prête.'); },
-    'reset': () => {
-      if (!confirm('Réinitialiser le CRM ? Toutes les données locales seront effacées.')) return;
-      try { localStorage.removeItem(KEY); } catch (e) {}
-      state = seed(); mergeShared(state); render(); toast('CRM réinitialisé.');
-    },
     'bien-phase': async (el, id) => {
       const phase = el.getAttribute('data-phase') === 'ouvert' ? 'ouvert' : 'avant-premiere';
       // Dans le formulaire : on bascule seulement le champ caché.
