@@ -1904,7 +1904,7 @@
       ascenseur: !!b.ascenseur, exterieur: b.exterieur || '', surfaceExterieur: b.surfaceExterieur || 0,
       delai: b.delai || '', dejaEnVente: b.dejaEnVente || '', motif: b.motif || '', mandatAilleurs: typeof b.mandat === 'string' ? b.mandat : '',
       prixSouhaite: b.prixSouhaite || 0, estimation: b.estimation || null, codePostal: b.codePostal || '',
-      compromis: b.compromis || null,
+      compromis: b.compromis || null, visite: b.visite || null, dossierPieces: b.dossierPieces || {}, annulations: b.annulations || [],
       statut: b.statut || 'brouillon', etapeProposition: b.etapeProposition || '', proprietaireId: lead ? lead.id : null,
       photos: b.photos || [], description: b.description || '',
       coupDeCoeur: b.coupDeCoeur || '', editorial: b.editorial || null, video: b.video || null, videoVerticale: b.videoVerticale || null, visite: b.visite || null, panoramas: b.panoramas || [], venduParAgence: b.venduParAgence === true ? true : (b.venduParAgence === false ? false : null),
@@ -5903,6 +5903,56 @@
         '<button class="se-btn ghost sm" data-act="proposition-ajouter" data-id="' + esc(b.serverId) + '">Ajouter</button></div>' +
     '</div>';
   }
+  // ---- Dossier de vente : pièces à réunir (liste adaptée au bien) ----
+  const MOTIFS_ANNULATION = ['Refus de prêt', 'Rétractation de l’acquéreur (SRU)', 'Condition suspensive non réalisée', 'Préemption', 'Refus du vendeur', 'Offre retirée', 'Offre refusée', 'Problème de diagnostic', 'Désaccord sur le prix', 'Autre'];
+  const PIECES_DOSSIER = [
+    ['titre', 'Titre de propriété', 'tous'], ['dpe', 'DPE (moins de 10 ans)', 'tous'], ['erp', 'État des risques et pollutions (moins de 6 mois)', 'tous'],
+    ['electricite', 'Diagnostic électricité (installation de plus de 15 ans)', 'tous'], ['gaz', 'Diagnostic gaz (installation de plus de 15 ans)', 'tous'],
+    ['amiante', 'Amiante (permis avant juillet 1997)', 'tous'], ['plomb', 'Plomb (construit avant 1949)', 'tous'], ['taxe', 'Dernière taxe foncière', 'tous'],
+    ['carrez', 'Mesurage loi Carrez', 'copro'], ['pvag', 'PV des 3 dernières assemblées générales', 'copro'], ['reglement', 'Règlement de copropriété et état descriptif', 'copro'],
+    ['appels', 'Appels de fonds / charges des 2 dernières années', 'copro'], ['carnet', 'Carnet d’entretien de l’immeuble', 'copro'], ['predate', 'Pré-état daté', 'copro'],
+    ['assainissement', 'Assainissement (non collectif)', 'maison'], ['cadastre', 'Plan cadastral', 'maison'],
+    ['kbis', 'Kbis de moins de 3 mois', 'societe'], ['statuts', 'Statuts de la société et PV autorisant la vente', 'societe']
+  ];
+  function piecesPour(b) {
+    const maison = /maison|villa|propri|chateau|château/i.test(b.type || '');
+    const prop = b.proprietaireId ? client(b.proprietaireId) : null;
+    const societe = !!(prop && (prop.natureLead === 'sci' || prop.natureLead === 'societe'));
+    const annee = anneeComparable(b);
+    return PIECES_DOSSIER.filter((p) => (p[2] === 'tous' || (p[2] === 'copro' && !maison) || (p[2] === 'maison' && maison) || (p[2] === 'societe' && societe)) &&
+      !(p[0] === 'plomb' && annee != null && annee >= 1949) && !(p[0] === 'amiante' && annee != null && annee >= 1998));
+  }
+  function carteDossierVente(b) {
+    if (!b.serverId) return '';
+    const liste = piecesPour(b); const recu = b.dossierPieces || {};
+    const n = liste.filter((p) => recu[p[0]]).length;
+    return '<div class="se-card"><div class="se-row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Dossier de vente</h3><span class="se-badge ' + (n === liste.length ? 'open' : '') + '">' + n + ' / ' + liste.length + '</span></div>' +
+      '<p class="se-hint" style="margin:6px 0 10px">Pièces à réunir avant le compromis. La liste s’adapte au bien (copropriété, maison, société, année de construction).</p>' +
+      '<div class="se-pieces">' + liste.map((p) => '<label class="se-piece"><input type="checkbox" data-piece="' + p[0] + '" data-bien="' + esc(b.id) + '"' + (recu[p[0]] ? ' checked' : '') + '/> <span>' + esc(p[1]) + (recu[p[0]] && typeof recu[p[0]] === 'string' ? ' <em>reçu le ' + dFR(recu[p[0]]) + '</em>' : '') + '</span></label>').join('') + '</div></div>';
+  }
+  // ---- Visite & clés (interne agence) ----
+  const CLES = { '': '—', agence: 'À l’agence', gardien: 'Chez le gardien', proprietaire: 'Chez le propriétaire', boite: 'Boîte à clés' };
+  function carteVisiteCles(b) {
+    if (!b.serverId) return '';
+    const v = b.visite || {}; const ed = state.__visiteEdit === b.id;
+    if (ed) {
+      const f = (n, l, val, opts) => field(l, n, val || '', opts);
+      return '<div class="se-card"><h3>Visite & clés <span class="se-hint">· interne</span></h3><form data-form="visite-cles" data-id="' + esc(b.id) + '"><div class="se-form-grid" style="margin-top:10px">' +
+        f('digicode', 'Digicode', v.digicode) + f('interphone', 'Interphone / nom', v.interphone) +
+        f('acces', 'Bâtiment, étage, porte', v.acces, { full: true }) +
+        f('cles', 'Clés', v.cles, { type: 'select', options: Object.keys(CLES).map((k) => ({ value: k, label: CLES[k] })) }) + f('numeroCle', 'N° de clé / trousseau', v.numeroCle) +
+        f('contact', 'Contact sur place', v.contact) + f('telContact', 'Téléphone du contact', v.telContact) +
+        f('consignes', 'Consignes de visite', v.consignes, { type: 'textarea', full: true }) +
+      '</div><div class="se-row" style="gap:8px;margin-top:10px;justify-content:flex-end"><button type="button" class="se-btn ghost sm" data-act="visite-annuler">Annuler</button><button class="se-btn sm" type="submit">Enregistrer</button></div></form></div>';
+    }
+    const vide = !Object.keys(v).some((k) => v[k]);
+    return '<div class="se-card"><div class="se-row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Visite & clés <span class="se-hint">· interne</span></h3><button class="se-btn ghost sm" data-act="visite-editer" data-id="' + esc(b.id) + '">' + (vide ? 'Renseigner' : 'Modifier') + '</button></div>' +
+      (vide ? '<p class="se-hint" style="margin-top:8px">Digicode, clés, contact sur place, consignes : tout ce qu’il faut pour organiser une visite sans appeler le vendeur.</p>' :
+        '<div class="se-kv" style="margin-top:10px">' + kv('Digicode', esc(v.digicode || '—')) + kv('Interphone', esc(v.interphone || '—')) + (v.acces ? kv('Accès', esc(v.acces)) : '') +
+          kv('Clés', esc(CLES[v.cles || ''] || '—') + (v.numeroCle ? ' · n° ' + esc(v.numeroCle) : '')) + (v.contact || v.telContact ? kv('Contact', esc(v.contact || '') + (v.telContact ? ' · ' + esc(v.telContact) : '')) : '') + '</div>' +
+        (v.consignes ? '<p style="white-space:pre-line;font-size:13.5px;margin:10px 0 0">' + esc(v.consignes) + '</p>' : '')) +
+    '</div>';
+  }
   // ---- Rapport vendeur (toutes les 4 semaines, sans nom d'acquéreur) ----
   const RAPPORT_CACHE = {};
   async function chargerRapport(sid, force) {
@@ -5976,6 +6026,7 @@
       kv('Extérieur', b.exterieur ? esc(b.exterieur) + (b.surfaceExterieur ? ' · ' + num(b.surfaceExterieur) + ' m²' : '') : v('')) +
       kv('Annexes', (b.annexes || []).length ? esc(b.annexes.join(', ')) : v('')) +
       kv('Charges annuelles', b.charges ? euro(b.charges) : v('')) + kv('Statut', badgeBien(b.statut)) +
+      ((b.annulations || []).length ? kv('Ventes tombées', b.annulations.slice(-3).reverse().map((a) => dCourt(a.at) + ' · ' + (a.etape === 'sous-offre' ? 'offre' : 'compromis') + ' · ' + esc(a.motif)).join('<br>')) : '') +
       (b.statut === 'sous-compromis' || (b.compromis && b.compromis.date) ? kv('Compromis', (b.compromis && b.compromis.date ? 'signé le ' + dFR(b.compromis.date) : 'date non renseignée') + (b.compromis && b.compromis.conditionPret === false ? ' · sans condition de prêt' : b.compromis && b.compromis.pretObtenu ? ' · <span class="se-badge open">prêt obtenu</span>' : ' · <span class="se-badge warn">prêt en attente</span>' + (b.compromis && b.compromis.pretLimite ? ' avant le ' + dFR(b.compromis.pretLimite) : ''))) : '') +
     '</div>' +
     ((b.delai || b.dejaEnVente || b.mandatAilleurs || b.motif || b.coupDeCoeur) ? '<div class="se-divider"></div><div class="se-hint" style="text-transform:uppercase;letter-spacing:.06em;font-size:11px">Son projet de vente</div><div class="se-kv" style="margin-top:8px">' +
@@ -6191,6 +6242,8 @@
           carteRetours(b) +
           carteRapportVendeur(b) +
           carteLeBien(b) +
+          carteDossierVente(b) +
+          carteVisiteCles(b) +
           carteSuiviAgence(b) +
           carteVerifsMarche(b) +
           '<div class="se-card"><h3>Propriétaire' + (b.mandatOrigine ? ' & mandat d’origine' : '') + '</h3><div class="se-kv" style="margin-top:12px">' +
@@ -7167,6 +7220,7 @@
         field('Quartier', 'quartier', v.quartier, { type: 'select', options: QUARTIERS.map((q) => ({ value: q.id, label: q.label })) }) +
         field('Statut', 'statut', etapeBien(v.statut), { type: 'select', options: Object.keys(ETAPES_BIEN).map((k, i) => ({ value: k, label: (i + 1) + '. ' + ETAPES_BIEN[k].label })) }) +
         '<div class="se-field" data-si-en-vente' + (etapeBien(v.statut) === 'en_vente' ? '' : ' hidden') + '><label>Diffusion</label>' + interrupteurPhase(b, { formulaire: true, valeur: v.statut === 'ouvert' ? 'ouvert' : 'avant-premiere' }) + '</div>' +
+        (b && (v.statut === 'sous-offre' || v.statut === 'sous-compromis') ? '<div class="se-field full" data-si-annulation hidden><label>Pourquoi la vente tombe ?</label><select class="se-select" name="annulationMotif"><option value="">Choisir un motif…</option>' + MOTIFS_ANNULATION.map((m) => '<option>' + esc(m) + '</option>').join('') + '</select><input class="se-input" name="annulationNote" placeholder="Précision (facultatif)" style="margin-top:6px"/></div>' : '') +
         '<div class="se-field full"><p class="se-hint" data-aide-statut style="margin:0">' + esc(ETAPES_BIEN[etapeBien(v.statut)].aide || '') + ' Passer en vente valide le bien et le publie sur la plateforme.</p></div>' +
         '<div class="se-field" data-si-vendu' + (v.statut === 'vendu' ? '' : ' hidden') + '><label>Vendu par Seecret ?</label>' +
           '<select class="se-select" name="venduParAgence"><option value="">— Choisir —</option>' +
@@ -8284,6 +8338,8 @@
         R.note = ''; chargerRapport(sid, true);
       } catch (e) { toast('Erreur : ' + e.message, 'warn'); R.confirmer = false; render(); }
     },
+    'visite-editer': (el, id) => { state.__visiteEdit = id; render(); },
+    'visite-annuler': () => { state.__visiteEdit = null; render(); },
     'alerte-ouvrir': (el, id) => { state.__alerte = state.__alerte === id ? '' : id; render(); },
     'proposition-ajouter': (el, sid) => {
       const zone = el.closest('.se-row');
@@ -8927,6 +8983,12 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (!t || !t.hasAttribute) return;
+    if (t.hasAttribute('data-piece')) {
+      const b = bien(t.getAttribute('data-bien')); if (!b) return;
+      const dp = {}; Object.keys(b.dossierPieces || {}).forEach((k) => { dp[k] = b.dossierPieces[k] || false; }); dp[t.getAttribute('data-piece')] = t.checked ? (dp[t.getAttribute('data-piece')] || new Date().toISOString().slice(0, 10)) : false;
+      enregistrerBien(b, { dossierPieces: dp });
+      return;
+    }
     if (t.hasAttribute('data-retour')) {
       const k = t.getAttribute('data-retour'); const sid = t.getAttribute('data-bien');
       const corps = { id: t.getAttribute('data-id') }; corps[k] = k === 'siBaisse' ? t.checked : t.value;
@@ -9016,6 +9078,7 @@
     if (e.target.matches('form[data-form="bien"] [name="statut"]')) {
       const aide = e.target.form.querySelector('[data-aide-statut]'); if (aide) aide.textContent = ((ETAPES_BIEN[e.target.value] || {}).aide || '') + ' Passer en vente valide le bien et le publie sur la plateforme.';
       const diff = e.target.form.querySelector('[data-si-en-vente]'); if (diff) diff.hidden = e.target.value !== 'en_vente';
+      const ann = e.target.form.querySelector('[data-si-annulation]'); if (ann) ann.hidden = ['sous-offre', 'sous-compromis', 'vendu'].indexOf(e.target.value) > -1;
       const bloc = e.target.form.querySelector('[data-si-vendu]');
       if (bloc) bloc.hidden = e.target.value !== 'vendu';
     }
@@ -9229,6 +9292,7 @@
         ges: String(data.get('ges') || ''), etat: String(data.get('etat') || ''), exterieur: String(data.get('exterieur') || ''),
         surfaceExterieur: chiffres(data.get('surfaceExterieur')), charges: chiffres(data.get('charges')), ascenseur: data.get('ascenseur') === 'on',
         annexes: data.getAll('annexes').map(String),
+        annulationMotif: String(data.get('annulationMotif') || ''), annulationNote: String(data.get('annulationNote') || ''),
         delai: String(data.get('delai') || ''), dejaEnVente: String(data.get('dejaEnVente') || ''), mandatAilleurs: String(data.get('mandatAilleurs') || ''),
         motif: String(data.get('motif') || ''), coupDeCoeur: String(data.get('coupDeCoeur') || ''),
         compromis: data.get('cpDate') !== null ? { date: String(data.get('cpDate') || ''), pretLimite: String(data.get('cpPretLimite') || ''), conditionPret: data.get('cpCondition') === 'on', pretObtenu: data.get('cpObtenu') === 'on' } : (existing ? existing.compromis || null : null),
@@ -9305,6 +9369,12 @@
       return;
     }
 
+    if (kind === 'visite-cles') {
+      const b = bien(form.getAttribute('data-id')); if (!b) return;
+      const visite = {}; ['digicode', 'interphone', 'acces', 'cles', 'numeroCle', 'contact', 'telContact', 'consignes'].forEach((k) => { visite[k] = String(data.get(k) || '').trim(); });
+      if (await enregistrerBien(b, { visite: visite }, 'Fiche visite enregistrée.')) { state.__visiteEdit = null; render(); }
+      return;
+    }
     if (kind === 'recherche') {
       const id = form.getAttribute('data-id');
       const existing = id ? recherche(id) : null;

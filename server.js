@@ -1900,6 +1900,29 @@ app.post('/api/suivis/:bienId', requireAuth, (req, res) => {
   res.json({ ok: true, suivi: !deja, suivis: req.lead.suivis, suiveurs: b.suiveurs >= SEUIL_POPULARITE ? b.suiveurs : 0 });
 });
 
+// Motifs quand une vente tombe, et pièces du dossier de vente à réunir.
+const MOTIFS_ANNULATION = ['Refus de prêt', 'Rétractation de l’acquéreur (SRU)', 'Condition suspensive non réalisée', 'Préemption', 'Refus du vendeur', 'Offre retirée', 'Offre refusée', 'Problème de diagnostic', 'Désaccord sur le prix', 'Autre'];
+const PIECES_DOSSIER = [
+  { id: 'titre', label: 'Titre de propriété', pour: 'tous' },
+  { id: 'dpe', label: 'DPE (moins de 10 ans)', pour: 'tous' },
+  { id: 'erp', label: 'État des risques et pollutions (moins de 6 mois)', pour: 'tous' },
+  { id: 'electricite', label: 'Diagnostic électricité (installation de plus de 15 ans)', pour: 'tous' },
+  { id: 'gaz', label: 'Diagnostic gaz (installation de plus de 15 ans)', pour: 'tous' },
+  { id: 'amiante', label: 'Amiante (permis avant juillet 1997)', pour: 'tous' },
+  { id: 'plomb', label: 'Plomb (construit avant 1949)', pour: 'tous' },
+  { id: 'taxe', label: 'Dernière taxe foncière', pour: 'tous' },
+  { id: 'carrez', label: 'Mesurage loi Carrez', pour: 'copro' },
+  { id: 'pvag', label: 'PV des 3 dernières assemblées générales', pour: 'copro' },
+  { id: 'reglement', label: 'Règlement de copropriété et état descriptif', pour: 'copro' },
+  { id: 'appels', label: 'Appels de fonds / charges des 2 dernières années', pour: 'copro' },
+  { id: 'carnet', label: 'Carnet d’entretien de l’immeuble', pour: 'copro' },
+  { id: 'predate', label: 'Pré-état daté', pour: 'copro' },
+  { id: 'assainissement', label: 'Assainissement (non collectif)', pour: 'maison' },
+  { id: 'cadastre', label: 'Plan cadastral', pour: 'maison' },
+  { id: 'kbis', label: 'Kbis de moins de 3 mois', pour: 'societe' },
+  { id: 'statuts', label: 'Statuts de la société et PV autorisant la vente', pour: 'societe' }
+];
+
 // ---- Retours acquéreurs sur un bien ----
 // Chaque fois qu'un bien est proposé à un acquéreur (WhatsApp, email, téléphone,
 // plateforme), une « proposition » garde son retour. Les signaux de la plateforme
@@ -3609,6 +3632,24 @@ app.patch('/api/biens/:id', requireAdmin, (req, res) => {
   if (!bien) return res.status(404).json({ error: 'Bien introuvable' });
   const body = req.body || {};
   const avantBien = copieJournal(bien);
+  // Une vente qui tombe (sous offre / sous compromis → retour en vente ou
+  // ailleurs) garde son motif : on saura pourquoi les ventes échouent.
+  const enCours = ['sous-offre', 'sous-compromis'];
+  if (typeof body.statut === 'string' && enCours.indexOf(bien.statut) > -1 && enCours.indexOf(body.statut) === -1 && body.statut !== 'vendu') {
+    const motif = MOTIFS_ANNULATION.indexOf(body.annulationMotif) > -1 ? body.annulationMotif : 'Non précisé';
+    bien.annulations = (Array.isArray(bien.annulations) ? bien.annulations : []).concat([{ at: nowISO(), etape: bien.statut, motif: motif, note: String(body.annulationNote || '').slice(0, 300), par: nomComplet(req.lead) }]).slice(-20);
+    logActivite(db, { leadId: bien.leadId, bienId: bien.id, type: 'vente_annulee', auteur: nomComplet(req.lead), detail: (bien.statut === 'sous-offre' ? 'Offre' : 'Compromis') + ' annulé(e) : ' + motif });
+  }
+  // Fiche visite & clés (interne agence) et pièces du dossier de vente.
+  if (body.visite && typeof body.visite === 'object') {
+    const v = body.visite; const t = (x, n) => String(x || '').slice(0, n || 120);
+    bien.visite = { digicode: t(v.digicode, 40), interphone: t(v.interphone, 80), acces: t(v.acces, 200), cles: ['', 'agence', 'gardien', 'proprietaire', 'boite'].indexOf(v.cles) > -1 ? v.cles : '', numeroCle: t(v.numeroCle, 40), contact: t(v.contact, 80), telContact: t(v.telContact, 30), consignes: t(v.consignes, 600) };
+  }
+  // (« pieces » est le nombre de pièces du bien : la check-list s'appelle dossierPieces.)
+  if (body.dossierPieces && typeof body.dossierPieces === 'object' && !Array.isArray(body.dossierPieces)) {
+    bien.dossierPieces = Object.assign({}, bien.dossierPieces || {});
+    Object.keys(body.dossierPieces).forEach((k) => { if (PIECES_DOSSIER.some((p) => p.id === k)) bien.dossierPieces[k] = body.dossierPieces[k] ? (bien.dossierPieces[k] || nowISO().slice(0, 10)) : null; });
+  }
   // Date d'ouverture aux visites : sert au « record du mois » de la Gazette.
   if (body.statut === 'ouvert' && bien.statut !== 'ouvert') bien.ouvertLe = nowISO();
   // « Vendu » : l'agent précise si la vente a été faite par l'agence — seule
