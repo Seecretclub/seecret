@@ -6745,7 +6745,8 @@ const RS = RadarSQL ? {
 // Une fois : recharger les DPE déjà stockés pour corriger les étages (0 par défaut).
 if (RS) { try { if (!RS.cacheGet.get('meta', 'etage-v2')) { RadarSQL.exec('DELETE FROM couverture'); RS.cacheSet.run('meta', 'etage-v2', new Date().toISOString(), '1'); } } catch (e) { /* rien */ } }
 const rsLire = (row) => { try { return JSON.parse(row.data); } catch (e) { return null; } };
-function rsEcrire(f) { RS.put.run({ id: f.id, quartier: f.quartier, date: String(f.dpeDate || '').slice(0, 10), type: f.type, surface: f.surface || 0, ban: f.identifiantBan || '', data: JSON.stringify(f) }); }
+function rsEcrire(f) { RS.put.run({ id: f.id, quartier: f.quartier, date: String(f.dpeDate || '').slice(0, 10), type: f.type, surface: f.surface || 0, ban: f.identifiantBan || '', data: JSON.stringify(Object.assign({}, f, { dpeDetail: undefined })) }); }
+// (Le DPE complet reste dans le cache « dpe » : la fiche stockée garde sa taille.)
 function rsFiche(id) { const r = RS.get.get(id); return r ? rsLire(r) : null; }
 // Petits caches (sociétés, annonces, contacts, prix) : un objet « db-like »
 // rempli pour une clé, pour réutiliser radarDirigeants & co tels quels.
@@ -6955,9 +6956,14 @@ function radarChances(f, acq, nbDpeAdresse) {
   const an = new Date().getFullYear();
   if (p.statut === 'identifie') {
     if (p.institutionnel) add(-20, 'Propriétaire institutionnel (banque, assureur, bailleur, collectivité) : vend rarement un logement isolé.', 'moins');
-    if (p.nbBiens === 1) add(10, (p.estSci ? 'SCI' : 'Société') + ' qui ne possède que ce bien à Paris : une décision de vente dépend d’une ou deux personnes.');
+    if (p.nbBiens === 1) add(10, (p.estSci ? 'SCI' : 'Société') + ' qui ne possède que ce bien (fichier DGFiP) : une décision de vente dépend d’une ou deux personnes.');
     if (p.immeubleEntier) add(4, 'La société possède tout l’immeuble.');
-    if (p.dirigeant && p.dirigeant.age >= 70) add(10, 'Gérant de ' + p.dirigeant.age + ' ans : transmission ou succession à préparer.');
+    const sa = p.sciAnalyse || {};
+    const decede = (sa.dirigeants || []).find((d) => d.deces && d.deces.date);
+    if (decede) add(25, 'Gérant décédé (' + [decede.prenom, decede.nom].filter(Boolean).join(' ') + ', fichier INSEE des décès) : succession en cours, vente probable.');
+    else if (p.dirigeant && p.dirigeant.age >= 70) add(10, 'Gérant de ' + p.dirigeant.age + ' ans : transmission ou succession à préparer.');
+    if (/cess/i.test(sa.etat || '')) add(15, 'Société cessée : ses biens doivent sortir.');
+    if ((p.bodacc || sa.bodacc || []).some((b) => /cession de parts|cession des parts/i.test(b.detail || '') && Date.now() - radarAnnee(b.date) < 730 * 864e5)) add(8, 'Cession de parts récente (BODACC) : les associés changent.');
     (p.bodacc || []).forEach((a) => {
       const y = Number(String(a.date || '').slice(0, 4)); const t = radarNorm(a.famille + ' ' + a.type + ' ' + a.detail);
       if (/dissolution|liquidation/.test(t) && y >= an - 2 && !sig.some((x) => x.k === 'diss')) sig.push({ pts: 20, txt: 'Dissolution ou liquidation publiée en ' + y + ' : les biens de la société vont être vendus.', type: 'plus', k: 'diss' });
@@ -7490,7 +7496,7 @@ app.get('/api/radar/liste', requireAdmin, (req, res) => {
   if (Q.contact === '1') liste = liste.filter((g) => { const c = pr(g).contacts || {}; return (c.telephones || []).length || (c.emails || []).length || (c.linkedin || []).length; });
   if (Q.niveau === 'forte') liste = liste.filter((g) => g.chances.niveau === 'forte');
   if (Q.niveau === 'moyenne') liste = liste.filter((g) => g.chances.niveau !== 'faible');
-  const signaux = { 'sci-un-bien': /ne possède que ce bien/, 'gerant-age': /Gérant de \d+ ans/, passoire: /Classé [FG]/, mouvement: /DPE dans l’immeuble/, gerance: /Changement de gérant/, dissolution: /Dissolution|Procédure collective/, longtemps: /il y a \d+ ans\) : forte plus-value/ };
+  const signaux = { 'sci-un-bien': /ne possède que ce bien/, 'gerant-age': /Gérant de \d+ ans/, passoire: /Classé [FG]/, mouvement: /DPE dans l’immeuble/, gerance: /Changement de gérant/, dissolution: /Dissolution|Procédure collective|Société cessée/, deces: /Gérant décédé/, cession: /Cession de parts/, longtemps: /il y a \d+ ans\) : forte plus-value/ };
   if (signaux[Q.signal]) liste = liste.filter((g) => g.chances.signaux.some((x) => signaux[Q.signal].test(x.txt)));
   if (/^\d{9}$/.test(String(Q.siren || ''))) liste = liste.filter((g) => pr(g).siren === Q.siren);
   if (Q.statut === 'prospect') liste = liste.filter((g) => g.leadId);
@@ -7586,6 +7592,109 @@ async function radarDomiciliees(f) {
   return { societes: soc.slice(0, 12), probable: memeEtage.length === 1 ? memeEtage[0] : null };
 }
 
+// ---- DPE complet (ADEME) : toutes les informations du diagnostic ----
+// La liste du Radar ne lit que quelques colonnes. À l'ouverture d'une fiche, on lit
+// l'enregistrement entier (sans « select » : aucun risque si l'ADEME renomme une
+// colonne) et on garde tout ce qui est renseigné, rangé par thème.
+const DPE_CHAMPS = [
+  // [colonne ADEME, libellé, groupe, unité ou format]
+  ['typologie_logement', 'Typologie', 'logement'],
+  ['surface_habitable_logement', 'Surface habitable', 'logement', 'm²'],
+  ['type_batiment', 'Type', 'logement'],
+  ['nombre_niveau_logement', 'Niveaux du logement', 'logement', 'niveaux'],
+  ['hauteur_sous_plafond', 'Hauteur sous plafond', 'logement', 'm'],
+  ['position_logement_dans_immeuble', 'Position dans l’immeuble', 'logement'],
+  ['logement_traversant', 'Logement traversant', 'logement', 'oui'],
+  ['numero_etage_appartement', 'Étage (DPE)', 'logement'],
+  ['nombre_niveau_immeuble', 'Niveaux de l’immeuble', 'logement', 'niveaux'],
+  ['nombre_appartement', 'Logements dans l’immeuble', 'logement'],
+  ['surface_habitable_immeuble', 'Surface de l’immeuble', 'logement', 'm²'],
+  ['nom_residence', 'Résidence', 'logement'],
+  ['complement_adresse_logement', 'Complément (logement)', 'logement'],
+  ['complement_adresse_batiment', 'Complément (bâtiment)', 'logement'],
+  ['annee_construction', 'Année de construction', 'logement'],
+  ['periode_construction', 'Période de construction', 'logement'],
+  ['etiquette_dpe', 'Étiquette énergie', 'energie'],
+  ['etiquette_ges', 'Étiquette climat (GES)', 'energie'],
+  ['conso_5_usages_par_m2_ep', 'Consommation (énergie primaire)', 'energie', 'kWh/m²/an'],
+  ['conso_5_usages_par_m2_ef', 'Consommation (énergie finale)', 'energie', 'kWh/m²/an'],
+  ['emission_ges_5_usages_par_m2', 'Émissions de gaz à effet de serre', 'energie', 'kg CO₂/m²/an'],
+  ['cout_total_5_usages', 'Facture énergie estimée', 'energie', '€/an'],
+  ['cout_chauffage', 'dont chauffage', 'energie', '€/an'],
+  ['cout_ecs', 'dont eau chaude', 'energie', '€/an'],
+  ['type_energie_principale_chauffage', 'Énergie du chauffage', 'equipements'],
+  ['type_installation_chauffage', 'Chauffage', 'equipements'],
+  ['type_generateur_chauffage_principal', 'Générateur de chauffage', 'equipements'],
+  ['type_emetteur_installation_chauffage_n1', 'Émetteurs (radiateurs…)', 'equipements'],
+  ['type_energie_principale_ecs', 'Énergie de l’eau chaude', 'equipements'],
+  ['type_installation_ecs', 'Eau chaude', 'equipements'],
+  ['type_generateur_n1_ecs_n1', 'Générateur d’eau chaude', 'equipements'],
+  ['type_ventilation', 'Ventilation', 'equipements'],
+  ['presence_brasseur_air', 'Brasseur d’air', 'equipements', 'oui'],
+  ['type_energie_climatisation', 'Climatisation', 'equipements'],
+  ['surface_climatisee', 'Surface climatisée', 'equipements', 'm²'],
+  ['production_electricite_pv_kwhep_par_an', 'Panneaux solaires (production)', 'equipements', 'kWh/an'],
+  ['qualite_isolation_enveloppe', 'Isolation globale', 'isolation'],
+  ['qualite_isolation_murs', 'Murs', 'isolation'],
+  ['qualite_isolation_menuiseries', 'Fenêtres', 'isolation'],
+  ['qualite_isolation_plancher_bas', 'Plancher bas', 'isolation'],
+  ['qualite_isolation_plancher_haut_comble_perdu', 'Combles perdus', 'isolation'],
+  ['qualite_isolation_plancher_haut_comble_amenage', 'Combles aménagés', 'isolation'],
+  ['qualite_isolation_plancher_haut_toit_terrase', 'Toit terrasse', 'isolation'],
+  ['indicateur_confort_ete', 'Confort d’été', 'isolation'],
+  ['classe_inertie_batiment', 'Inertie du bâtiment', 'isolation'],
+  ['ubat_w_par_m2_k', 'Déperditions (Ubat)', 'isolation', 'W/m².K'],
+  ['zone_climatique', 'Zone climatique', 'isolation'],
+  ['classe_altitude', 'Altitude', 'isolation'],
+  ['date_visite_diagnostiqueur', 'Visite du diagnostiqueur', 'diagnostic', 'date'],
+  ['date_etablissement_dpe', 'DPE établi le', 'diagnostic', 'date'],
+  ['date_reception_dpe', 'Reçu par l’ADEME le', 'diagnostic', 'date'],
+  ['date_fin_validite_dpe', 'Valable jusqu’au', 'diagnostic', 'date'],
+  ['methode_application_dpe', 'Méthode', 'diagnostic'],
+  ['modele_dpe', 'Modèle', 'diagnostic'],
+  ['version_dpe', 'Version', 'diagnostic'],
+  ['numero_dpe_remplace', 'Remplace le DPE n°', 'diagnostic'],
+  ['numero_dpe_immeuble_associe', 'DPE de l’immeuble n°', 'diagnostic']
+];
+const DPE_IGNORES = /^(_|numero_dpe$|adresse|code_|identifiant_ban|coordonnee|nom_commune|nom_rue|numero_voie|score_ban|statut_geocodage|n_departement|code_region)/;
+function dpeFormat(v, u) {
+  if (v === null || v === undefined || v === '') return '';
+  if (u === 'oui') return /^(1|true|oui)$/i.test(String(v)) ? 'oui' : /^(0|false|non)$/i.test(String(v)) ? 'non' : String(v);
+  if (u === 'date') { const d = new Date(v); return isFinite(d.getTime()) ? d.toLocaleDateString('fr-FR') : String(v); }
+  if (typeof v === 'number' || /^-?\d+(\.\d+)?$/.test(String(v))) {
+    const n = Number(v);
+    const t = n.toLocaleString('fr-FR', { maximumFractionDigits: Math.abs(n) < 10 ? 2 : 0 });
+    return u ? t + ' ' + u : t;
+  }
+  return String(v).slice(0, 200);
+}
+function dpeDetailDepuisLigne(s) {
+  const groupes = { logement: [], energie: [], equipements: [], isolation: [], diagnostic: [], autres: [] };
+  const vus = new Set();
+  DPE_CHAMPS.forEach((c) => { vus.add(c[0]); const v = dpeFormat(s[c[0]], c[3]); if (v) groupes[c[2]].push({ k: c[0], l: c[1], v: v }); });
+  // Toutes les autres colonnes renseignées : rien n'est perdu.
+  Object.keys(s).sort().forEach((k) => {
+    if (vus.has(k) || DPE_IGNORES.test(k)) return;
+    const brut = s[k];
+    if (brut === null || brut === undefined || brut === '' || typeof brut === 'object') return;
+    if (/^0(\.0+)?$/.test(String(brut)) && /^(cout|conso|emission|besoin|deperdition|apport|production|surface)/.test(k)) return;
+    groupes.autres.push({ k: k, l: k.replace(/_/g, ' ').replace(/\bn(\d)\b/g, 'n°$1').replace(/^./, (m) => m.toUpperCase()), v: dpeFormat(brut) });
+  });
+  groupes.autres = groupes.autres.slice(0, 150);
+  return { lu: nowISO(), groupes: groupes, nb: Object.values(groupes).reduce((a, g) => a + g.length, 0),
+    hauteur: Number(s.hauteur_sous_plafond) || null, niveauxLogement: Number(s.nombre_niveau_logement) || null,
+    traversant: /^(1|true|oui)$/i.test(String(s.logement_traversant || '')), ges: s.etiquette_ges || '', coutAn: Number(s.cout_total_5_usages) || null };
+}
+async function radarDpeComplet(numero) {
+  if (!numero) return null;
+  const url = ADEME_URL + '?' + new URLSearchParams({ size: '1', qs: 'numero_dpe:"' + String(numero).replace(/"/g, '') + '"' }).toString();
+  const r = await fetch(url, { headers: { 'User-Agent': 'Seecret/1.0 (radar)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('ADEME ' + r.status);
+  const d = await r.json().catch(() => ({}));
+  const s = (d.results || [])[0];
+  return s ? dpeDetailDepuisLigne(s) : { lu: nowISO(), groupes: null, nb: 0, absent: true };
+}
+
 // Fiche complète. ?enrichir=1 : lance (et attend, 25 s max) toutes les recherches.
 // Enrichissements en cours (une seule fois par fiche, même si on la rouvre).
 const RADAR_ENRICH = new Map();
@@ -7601,6 +7710,7 @@ function radarAEnrichir(f) {
   if (!f.enrichiLe) return true;
   const age = Date.now() - radarAnnee(f.enrichiLe);
   if (age > 7 * 864e5) return true;
+  if (f.numeroDpe && RS && !cacheLu('dpe', f.numeroDpe) && age > 60e3) return true;
   const p = f.proprietaire || {};
   if (p.statut === 'identifie' && /^\d{9}$/.test(p.siren || '') && !f.enrichiComplet) return age > 10 * 60e3;
   return false;
@@ -7622,6 +7732,7 @@ async function radarEnrichirFiche(f) {
   if (!f.ventes && f.lat) t.push(avant(radarVentesAdresse(f).then((v) => { if (v) f.ventes = v; }).catch(() => null)));
   if ((!f.parcelle || f.parcelle.ventesAFaire) && f.lat) t.push(avant(radarParcelle(f).then((v) => { if (v) f.parcelle = v; }).catch(() => null)));
   t.push(avant(radarPermisCommune(f.insee).then((l) => { f.permis = radarPermisAdresse(l, f); }).catch(() => null)));
+  if (f.numeroDpe) t.push(avant(avecCache('dpe', 'x', f.numeroDpe, 90, () => radarDpeComplet(f.numeroDpe)).catch(() => null)));
   if (p.statut !== 'identifie') {
     t.push(avant(radarDomiciliees(f).then((dm) => {
       p.domiciliees = dm.societes;
@@ -7649,7 +7760,10 @@ async function radarEnrichirFiche(f) {
       // Téléphone et email : jamais automatiques (ils consomment des crédits).
       // L'agent les lance depuis la fiche en choisissant les outils. On réutilise
       // seulement un résultat déjà trouvé.
-      Promise.resolve().then(() => { const deja = cacheLu('coordpro', cleCoord); if (deja && deja.trouve) p2.coordPro = deja; coordTente = true; })
+      Promise.resolve().then(() => { const deja = cacheLu('coordpro', cleCoord); if (deja && deja.trouve) p2.coordPro = deja; coordTente = true; }),
+      // Analyse complète de la société (comme l'ancienne page SCI) : décès des gérants,
+      // leurs autres sociétés, état. Gratuit, mis en cache 30 jours.
+      /^\d{9}$/.test(p2.siren || '') && !p2.institutionnel ? avant(sciAnalyser(p2.siren).catch(() => null)) : null
     ]);
     radarAppliquerCache(f);
   }
@@ -7673,6 +7787,13 @@ function radarAppliquerCache(f) {
     }
     if (p.source === 'sirene' && !p.dirigeants && p.dirigeantsSirene) { p.dirigeants = p.dirigeantsSirene.map((d) => { const x = d.nom.split(' '); return { prenom: x[0], nom: x.slice(1).join(' '), qualite: d.role }; }); p.dirigeant = p.dirigeants[0] || null; }
   }
+  if (p.siren) {
+    const sa = sciInfosCache(p.siren);
+    if (sa) p.sciAnalyse = { maj: sa.maj, etat: sa.etat || '', creation: sa.creation || '', natureJuridique: sa.natureJuridique || '', dateFermeture: sa.dateFermeture || '',
+      dirigeants: (sa.dirigeants || []).map((d) => ({ prenom: d.prenom, nom: d.nom, societe: d.societe, qualite: d.qualite, age: d.age, deces: d.deces || null, decesVerifie: !!d.decesVerifie, autresSocietes: (d.autresSocietes || []).slice(0, 8) })),
+      bodacc: (sa.bodacc || []).slice(0, 10), erreurs: sa.erreurs || [] };
+  }
+  if (f.numeroDpe) { const dd = cacheLu('dpe', f.numeroDpe); if (dd) f.dpeDetail = dd; }
   const px = cacheLu('prix', f.insee + '|' + f.type);
   if (px && px.m2 && f.surface) { f.prixM2 = px.m2; f.prixBas = Math.round(f.surface * px.m2 * 0.93 / 10000) * 10000; f.prixHaut = Math.round(f.surface * px.m2 * 1.07 / 10000) * 10000; }
 }
