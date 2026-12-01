@@ -874,3 +874,34 @@ body.se-maps-open { overflow: hidden; }
 .rl-liste { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; max-height: 520px; overflow-y: auto; }
 .rl-dest { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--color-stroke-faint, #eeebe6); cursor: pointer; }
 .rl-dest > span { flex: 1; min-width: 0; display: flex; flex-direction: column; } .rl-dest small { color: var(--color-taupe); font-size: 12px; overflow-wrap: anywhere; }
+/* ---- Fiche unique Prospection : sources gratuites, DPE complet, outils payants ---- */
+.rd-auto{border-left:3px solid var(--color-club-violet,#4a3d73)}
+.rd-auto.fini{border-left-color:var(--color-ok,#2f7d4f)}
+.rd-sources{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.rd-sources li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:13.5px;padding:6px 0;border-bottom:1px solid var(--color-stroke-faint,rgba(20,18,16,.08))}
+.rd-sources li:last-child{border-bottom:0}
+.rd-src-ic{font-weight:700;text-align:center;color:var(--color-taupe,#6f665c)}
+.rd-sources li.ok .rd-src-ic{color:var(--color-ok,#2f7d4f)}
+.rd-sources li.cours .rd-src-ic{color:var(--color-club-violet,#4a3d73)}
+.rd-src-nom{min-width:0}
+.rd-src-res{font-size:12.5px;color:var(--color-taupe,#6f665c);text-align:right;max-width:46vw;overflow-wrap:anywhere}
+.rd-sources li.ok .rd-src-res{color:var(--color-ink,#141210)}
+.rd-dpe-tete{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.rd-dpe-resume{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.rd-dpe-resume span{font-size:12.5px;padding:4px 10px;border-radius:99px;background:var(--color-club-mist,#f3f0f9);color:var(--color-ink,#141210)}
+.rd-dpe-groupe{margin-top:14px}
+.rd-dpe-groupe .se-kv{margin-top:6px}
+.rd-dpe-autres{margin-top:14px;font-size:13.5px}
+.rd-dpe-autres summary{cursor:pointer;color:var(--color-club-violet,#4a3d73);font-weight:500}
+.rd-dpe-autres .se-kv{margin-top:8px}
+.rd-outil-l{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13.5px;padding:6px 0;border-bottom:1px solid var(--color-stroke-faint,rgba(20,18,16,.08))}
+.rd-outil-l:last-child{border-bottom:0}
+.rd-outil-l.off{opacity:.6}
+.rd-outil-solde{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+@media (max-width:640px){
+  .rd-outil-l{grid-template-columns:minmax(0,1fr) auto}
+  .rd-outil-l .rd-outil-solde{grid-column:1 / -1;grid-row:2}
+  .rd-src-res{max-width:none}
+  .rd-sources li{grid-template-columns:20px minmax(0,1fr)}
+  .rd-sources li .rd-src-res{grid-column:2;text-align:left}
+}

@@ -1732,7 +1732,8 @@
   }
 
   function nav(route, active, icon, label, badge) {
-    return '<a href="#/' + route + '" class="' + (active === route ? 'active' : '') + '">' + ICONS[icon] +
+    const actif = active === route || (route === 'radar' && (active === 'sci' || active === 'radar-fiche'));
+    return '<a href="#/' + route + '" class="' + (actif ? 'active' : '') + '">' + ICONS[icon] +
       '<span>' + label + '</span>' + (badge ? '<span class="se-count">' + badge + '</span>' : '') + '</a>';
   }
 
@@ -1771,8 +1772,7 @@
           nav('clients', r.name, 'users', 'Leads') +
           nav('biens', r.name, 'building', 'Produits') +
           nav('recherches', r.name, 'search', 'Recherches') +
-          nav('radar', r.name, 'search', 'Radar') +
-          nav('sci', r.name, 'building', 'SCI') +
+          nav('radar', r.name, 'search', 'Trouver un bien') +
           nav('robot', r.name, 'robot', 'Immo Data Robot', (matchings().filter((m) => m.statut === 'nouveau').length) || '') +
           nav('notifications', r.name, 'inbox', 'À prévenir', (notifications().length) || '') +
         '</nav>' +
@@ -1825,7 +1825,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Radar', 'radar-fiche': 'Fiche Radar', sci: 'SCI', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -5400,7 +5400,8 @@
           (x.analysee ? '' : '<button class="se-btn ghost sm" data-act="sci-analyser" data-id="' + x.siren + '"' + (sci.analyse[x.siren] ? ' disabled' : '') + '>' + (sci.analyse[x.siren] ? '…' : 'Analyser') + '</button>') + '</div>').join('') + '</div>' +
         (D.lignes.length < D.total ? '<div style="text-align:center;margin-top:14px"><button class="se-btn ghost" data-act="sci-plus">Voir plus</button></div>' : '');
     }
-    return head('Prospection', 'SCI', 'Toutes les SCI propriétaires dans vos secteurs, leur patrimoine, leurs gérants et les signaux de vente.') + filtres + (sci.chargement && !D ? '<div class="se-card"><p class="se-hint">Chargement…</p></div>' : corps);
+    return head('Prospection', 'Trouver un bien', 'Toutes les SCI propriétaires dans vos secteurs, y compris leurs biens sans DPE : patrimoine, gérants et signaux de vente.') +
+      '<div class="rd-onglets"><a href="#/radar">Biens avec DPE</a><a href="#/sci" class="active">Toutes les SCI du secteur</a></div>' + filtres + (sci.chargement && !D ? '<div class="se-card"><p class="se-hint">Chargement…</p></div>' : corps);
   }
   async function sciAnalyserUne(siren) {
     sci.analyse[siren] = true; render();
@@ -5470,7 +5471,7 @@
   function viewRadar() {
     const D = radar.data;
     if (!D && !radar.chargement && !radar.erreur) rdRelancer();
-    const intro = head('Prospection', 'Radar des futurs vendeurs', 'Chaque ligne est un DPE : un logement qui va être vendu ou loué. Cliquez une ligne : la fiche réunit le propriétaire, ses raisons de vendre, comment le contacter et vos clients intéressés.', '<button class="se-btn ghost sm" data-act="radar-aide">' + (radar.aide ? 'Fermer' : 'Comment ça marche ?') + '</button>');
+    const intro = head('Prospection', 'Trouver un bien', 'Chaque ligne est un logement qui vient d’avoir un DPE : il va être vendu ou loué. À l’ouverture, la fiche interroge seule toutes les sources gratuites (DPE complet, propriétaire, gérants, décès, BODACC, ventes, cadastre, permis, LinkedIn…). Téléphone et email : un bouton par outil payant, avec vos crédits.', '<button class="se-btn ghost sm" data-act="radar-aide">' + (radar.aide ? 'Fermer' : 'Comment ça marche ?') + '</button>');
     if (!D) return intro + '<div class="se-card"><p class="se-hint">' + (radar.erreur ? 'Radar indisponible : ' + esc(radar.erreur) : 'Chargement…') + '</p></div>';
     const U = D.une || {};
     const derniere = U.derniere && U.derniere < new Date().toISOString().slice(0, 10) ? U.derniere : '';
@@ -5501,7 +5502,7 @@
         duo('Prix estimé (k€)', 'prixMin', 'prixMax') +
         sel('epoque', ['Construction', [['', 'Toutes les époques'], ['avant1948', 'Avant 1948 (ancien)'], ['1948-1974', '1948 – 1974'], ['1975-2000', '1975 – 2000'], ['apres2000', 'Après 2000']]]) +
         sel('proprio', ['Propriétaire', [['', 'Tous'], ['societe', 'Sociétés identifiées'], ['sci', 'SCI seulement'], ['hors-institutionnel', 'Sociétés hors institutionnels'], ['particulier', 'Particuliers']]]) +
-        sel('signal', ['Signal de vente', [['', 'Tous'], ['sci-un-bien', 'SCI / société d’un seul bien'], ['gerant-age', 'Gérant de 70 ans et plus'], ['gerance', 'Changement de gérant récent'], ['dissolution', 'Dissolution / procédure'], ['passoire', 'Passoire F ou G'], ['mouvement', 'Immeuble qui bouge'], ['longtemps', 'Détenu depuis 10 ans et plus']]]) +
+        sel('signal', ['Signal de vente', [['', 'Tous'], ['sci-un-bien', 'SCI / société d’un seul bien'], ['gerant-age', 'Gérant de 70 ans et plus'], ['gerance', 'Changement de gérant récent'], ['dissolution', 'Dissolution / procédure'], ['deces', 'Gérant décédé (succession)'], ['cession', 'Cession de parts récente'], ['passoire', 'Passoire F ou G'], ['mouvement', 'Immeuble qui bouge'], ['longtemps', 'Détenu depuis 10 ans et plus']]]) +
         sel('niveau', ['Chances de vendre', [['', 'Toutes'], ['moyenne', 'Moyennes et fortes'], ['forte', 'Fortes seulement']]]) +
         sel('client', ['Clients intéressés', [['', 'Peu importe'], ['1', 'Au moins un client'], ['club', 'Un membre du club'], ['leads', 'Un lead du CRM']]]) +
         sel('statut', ['Suivi', [['', 'À traiter (hors écartés)'], ['a_revoir', 'À revoir'], ['en_cours', 'En cours'], ['contacte', 'Contactés'], ['prospect', 'Dans mes prospects'], ['ecarte', 'Écartés']]]) +
@@ -5518,7 +5519,7 @@
     const liste = '<div class="rd-liste">' + (radar.lignes.length ? radar.lignes.map(rdLigne).join('') : '<div class="se-card"><p class="se-hint">' + (ch ? 'Les premiers DPE arrivent…' : 'Aucun DPE avec ces filtres.') + '</p></div>') + '</div>' +
       (radar.lignes.length < D.total ? '<button class="se-btn ghost" style="margin-top:12px;width:100%" data-act="radar-plus"' + (radar.chargement ? ' disabled' : '') + '>Afficher les 50 suivants (' + num(D.total - radar.lignes.length) + ' restants)</button>' : '');
     const V = D.vues || { secteurs: [], portefeuilles: [], carte: [] };
-    const vues = '<div class="rd-onglets">' + [['liste', 'Liste des DPE · ' + num(D.total)], ['carte', 'Carte'], ['secteurs', 'Secteurs'], ['proprietaires', 'Propriétaires · ' + num(V.portefeuilles.length)]].map((o) => '<a href="#" data-act="radar-vue" data-id="' + o[0] + '" class="' + (radar.vue === o[0] ? 'active' : '') + '">' + o[1] + '</a>').join('') + '</div>' +
+    const vues = '<div class="rd-onglets">' + [['liste', 'Biens · ' + num(D.total)], ['proprietaires', 'Propriétaires · ' + num(V.portefeuilles.length)], ['carte', 'Carte'], ['secteurs', 'Secteurs'], ['sci', 'Toutes les SCI du secteur']].map((o) => o[0] === 'sci' ? '<a href="#/sci">' + o[1] + '</a>' : '<a href="#" data-act="radar-vue" data-id="' + o[0] + '" class="' + (radar.vue === o[0] ? 'active' : '') + '">' + o[1] + '</a>').join('') + '</div>' +
       (radar.siren ? '<div class="se-note" style="margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">DPE de la société <b>' + esc(radar.sirenNom || radar.siren) + '</b> seulement.</span><button class="se-btn ghost sm" data-act="radar-siren" data-id="">Voir tous les DPE</button></div>' : '');
     let contenu = entete + liste;
     if (radar.vue === 'carte') contenu = '<div id="radar-carte" class="rd-carte-map"></div><p class="se-hint" style="margin-top:6px">' + num(V.carte.length) + ' DPE placés sur la carte (vert : fortes chances, orange : moyennes, gris : faibles). Cliquez un point pour ouvrir la fiche.</p>';
@@ -5563,33 +5564,42 @@
   }
   function rdBlocCoordonnees(F, p) {
     const d = p.dirigeant;
-    if (!d || !d.nom) return '';
-    const nomD = ((d.prenom || '') + ' ' + d.nom).trim();
+    const c = p.contacts || {};
+    const li = (c.linkedin || [])[0];
+    const nomD = d && d.nom ? ((d.prenom || '') + ' ' + d.nom).trim() : '';
     const cp = p.coordPro;
-    const res = cp && (cp.etapes || []).length ? '<p class="se-hint" style="margin:6px 0 0">Dernière recherche' + (cp.le ? ' le ' + dFR(cp.le) : '') + ' : ' + cp.etapes.map((e) => esc(e.fournisseur) + ' — ' + esc(RD_STATUT_OUTIL[e.statut] || e.statut)).join(' · ') + '</p>' : '';
-    if (!radar.coordOuvert || radar.coordOuvert !== F.fiche.id) {
-      return '<div class="rd-coord"><button class="se-btn sm" data-act="radar-coord-ouvrir" data-id="' + esc(F.fiche.id) + '">📞 Téléphone et email du gérant</button>' +
-        '<span class="se-hint"> Recherche payante en crédits : vous choisissez les outils.</span>' + res + '</div>';
-    }
+    const res = cp && (cp.etapes || []).length ? '<p class="se-hint" style="margin:8px 0 0">Dernière recherche' + (cp.le ? ' le ' + dFR(cp.le) : '') + ' : ' + cp.etapes.map((e) => esc(e.fournisseur) + ' — ' + esc(RD_STATUT_OUTIL[e.statut] || e.statut)).join(' · ') + '</p>' : '';
+    const tete = '<div class="rd-coord-tete"><b>Téléphone et email' + (nomD ? ' de ' + esc(nomD) : ' du gérant') + ' · recherches payantes</b><button class="se-btn ghost sm" data-act="radar-coord-soldes">Actualiser les soldes</button></div>';
+    if (!nomD) return '<div class="rd-coord ouvert">' + tete + '<p class="se-hint" style="margin:6px 0 0">Il faut d’abord connaître le gérant (recherche gratuite ci-dessus) pour lancer ces outils.</p></div>';
     const outils = radar.outilsCoord;
-    if (!outils) return '<div class="rd-coord"><p class="se-hint">Lecture des crédits restants…</p></div>';
-    const choix = radar.coordChoix || {};
-    const lignes = outils.map((o) => {
-      const vide = o.soldeConnu && typeof o.solde === 'number' && o.solde <= 0;
-      const ok = o.configure && !vide;
-      const coche = ok && choix[o.id] !== false;
-      return '<label class="rd-outil' + (ok ? '' : ' off') + '"><input type="checkbox" data-coord-outil="' + o.id + '"' + (coche ? ' checked' : '') + (ok ? '' : ' disabled') + '/>' +
-        '<span class="rd-outil-nom">' + esc(o.nom) + '</span>' + rdJauge(o) +
-        (o.configure ? ' <a class="se-hint" href="' + esc(o.site) + '" target="_blank" rel="noopener">recharger</a>' : '') + '</label>';
-    }).join('');
-    const nb = outils.filter((o) => o.configure && !(o.soldeConnu && typeof o.solde === 'number' && o.solde <= 0) && choix[o.id] !== false).length;
-    return '<div class="rd-coord ouvert"><div class="rd-coord-tete"><b>Téléphone et email de ' + esc(nomD) + '</b><button class="se-btn ghost sm" data-act="radar-coord-fermer">Fermer</button></div>' +
-      '<p class="se-hint" style="margin:4px 0 10px">Chaque outil coché coûte environ 1 crédit par recherche. Les outils sont interrogés dans l’ordre.</p>' +
+    if (!outils) { if (!radar.outilsCharge) { radar.outilsCharge = true; setTimeout(() => rdChargerOutils(false), 0); } return '<div class="rd-coord ouvert">' + tete + '<p class="se-hint">Lecture des crédits restants…</p></div>'; }
+    const enCours = radar.coordEnCours;
+    const dispo = (o) => o.configure && !(o.soldeConnu && typeof o.solde === 'number' && o.solde <= 0);
+    const lignes = outils.map((o) => '<div class="rd-outil-l' + (dispo(o) ? '' : ' off') + '"><span class="rd-outil-nom">' + esc(o.nom) + '</span><span class="rd-outil-solde">' + rdJauge(o) + '</span>' +
+      (dispo(o) ? '<button class="se-btn ghost sm" data-act="radar-coord-un" data-id="' + esc(F.fiche.id) + '" data-outil="' + esc(o.id) + '"' + (enCours ? ' disabled' : '') + '>' + (enCours === o.id ? 'Recherche…' : 'Lancer · 1 crédit') + '</button>'
+        : o.configure ? '<a class="se-btn ghost sm" href="' + esc(o.site) + '" target="_blank" rel="noopener">Recharger</a>' : '<span class="se-hint">à brancher</span>') + '</div>').join('') +
+      '<div class="rd-outil-l' + (F.kaspr && li ? '' : ' off') + '"><span class="rd-outil-nom">Kaspr</span><span class="rd-outil-solde"><span class="rd-jauge-txt">' + (F.kaspr ? (li ? 'depuis le profil LinkedIn trouvé' : 'il faut le LinkedIn du gérant') : 'pas de clé dans Railway') + '</span></span>' +
+        (F.kaspr && li ? '<button class="se-btn ghost sm" data-act="radar-kaspr" data-id="' + esc(F.fiche.id) + '" data-url="' + esc(li.url) + '">Lancer · 1 crédit</button>' : '<span class="se-hint">—</span>') + '</div>';
+    const nb = outils.filter(dispo).length;
+    return '<div class="rd-coord ouvert">' + tete +
+      '<p class="se-hint" style="margin:4px 0 10px">Jamais lancées seules : chaque bouton consomme environ 1 crédit de l’outil.</p>' +
       '<div class="rd-outils">' + lignes + '</div>' +
-      '<label class="rd-outil-opt"><input type="checkbox" data-coord-tout' + (choix._tout ? ' checked' : '') + '/> Interroger tous les outils cochés, même après un premier résultat (plus de chances, plus de crédits)</label>' +
-      '<div class="se-row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="se-btn" data-act="radar-coord-lancer" data-id="' + esc(F.fiche.id) + '"' + (nb && !radar.coordEnCours ? '' : ' disabled') + '>' +
-        (radar.coordEnCours ? 'Recherche en cours… (jusqu’à 1 min par outil)' : 'Lancer la recherche · ' + nb + ' outil' + (nb > 1 ? 's' : '') + ' · ' + (choix._tout ? nb : 'jusqu’à ' + nb) + ' crédit' + (nb > 1 ? 's' : '')) + '</button>' +
-        '<button class="se-btn ghost sm" data-act="radar-coord-soldes">Actualiser les soldes</button></div>' + res + '</div>';
+      '<div class="se-row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="se-btn" data-act="radar-coord-lancer" data-id="' + esc(F.fiche.id) + '"' + (nb && !enCours ? '' : ' disabled') + '>' +
+        (enCours === '_tout' ? 'Recherche en cours… (jusqu’à 1 min par outil)' : 'Tout lancer jusqu’à trouver · ' + nb + ' crédit' + (nb > 1 ? 's' : '') + ' max') + '</button></div>' + res + '</div>';
+  }
+  async function rdLancerCoord(id, outils, marque) {
+    if (!outils.length) { toast('Aucun outil disponible : ajoutez une clé ou rechargez des crédits.', 'warn'); return; }
+    radar.coordEnCours = marque; render();
+    try {
+      const r = await fetch('/api/radar/fiche/' + encodeURIComponent(id) + '/coordonnees', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ outils: outils, toutEssayer: false }) });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Recherche impossible');
+      const F = radar.fiches[id];
+      if (F && F.fiche) { F.fiche.proprietaire.coordPro = d.resultat; F.fiche.proprietaire.contacts = d.contacts; }
+      radar.outilsCoord = d.outils;
+      toast(d.resultat.trouve ? 'Coordonnées trouvées : ' + [d.resultat.telephone, d.resultat.email].filter(Boolean).join(' · ') : 'Rien trouvé pour ce gérant' + (outils.length > 1 ? ' avec ces outils.' : ' avec cet outil.'), d.resultat.trouve ? 'ok' : 'warn');
+      chargerFicheRadar(id, false);
+    } catch (e) { toast(e.message, 'warn'); }
+    radar.coordEnCours = false; render();
   }
   async function rdChargerOutils(rafraichir) {
     try { const r = await fetch('/api/radar/credits' + (rafraichir ? '?rafraichir=1' : ''), { credentials: 'same-origin' }); const d = await r.json(); if (r.ok) radar.outilsCoord = d.outils; } catch (e) { /* hors ligne */ }
@@ -5633,16 +5643,82 @@
       (ag.nom || '') + '\nSeecret · Club immobilier privé' + (ag.tel ? '\n' + ag.tel : '') + (ag.email ? '\n' + ag.email : '');
     return { dest: dest, corps: corps, signataire: ag };
   }
+  // ---- Fiche unique : sources gratuites interrogées automatiquement ----
+  // Chaque source dit ce qu'elle a trouvé (ok), rien (vide), si elle tourne encore
+  // (cours) ou si elle ne s'applique pas à ce bien (na).
+  function rdSources(F) {
+    const x = F.fiche; const p = x.proprietaire || {}; const fini = !!F.enrichi;
+    const att = (cond, txtOk, txtVide) => cond ? ['ok', txtOk] : [fini ? 'vide' : 'cours', fini ? (txtVide || 'rien trouvé') : 'en cours'];
+    const soc = p.statut === 'identifie' && /^\d{9}$/.test(p.siren || '');
+    const dd = x.dpeDetail; const sa = p.sciAnalyse;
+    const A = F.acquereurs || { club: [], leads: [] }; const nCli = (A.club || []).length + (A.leads || []).length;
+    const deces = sa && (sa.dirigeants || []).filter((d) => d.deces && d.deces.date).length;
+    const L = [
+      ['DPE complet · ADEME', dd ? (dd.absent ? ['vide', 'non publié en détail'] : ['ok', dd.nb + ' informations']) : att(false)],
+      ['Propriétaire · fichier DGFiP', p.statut === 'identifie' ? ['ok', p.nom] : ['vide', 'aucune société : particulier probable']],
+      ['Adresse et position · BAN', x.lat ? ['ok', 'géolocalisée'] : ['vide', 'adresse non géolocalisée']],
+      ['Cadastre · IGN', x.parcelle ? ['ok', 'parcelle ' + x.parcelle.section + ' ' + String(x.parcelle.numero).replace(/^0+/, '')] : x.lat ? att(false) : ['na', 'sans position']],
+      ['Gérants · Annuaire des entreprises', soc ? att((p.dirigeants || []).length, (p.dirigeants || []).length + ' dirigeant' + ((p.dirigeants || []).length > 1 ? 's' : ''), 'aucun dirigeant publié') : ['na', 'pas de société']],
+      ['Décès des gérants · fichier INSEE', soc ? (sa ? ['ok', deces ? deces + ' décès trouvé' + (deces > 1 ? 's' : '') : 'vérifié, aucun décès'] : att(false)) : ['na', 'pas de société']],
+      ['Annonces légales · BODACC', soc ? att(p.bodacc, (p.bodacc || []).length + ' annonce' + ((p.bodacc || []).length > 1 ? 's' : '')) : ['na', 'pas de société']],
+      ['Autres sociétés du gérant', soc && p.dirigeant ? att(p.autresMandats, (p.autresMandats || []).length + ' société' + ((p.autresMandats || []).length > 1 ? 's' : '')) : ['na', 'gérant inconnu']],
+      ['Sociétés domiciliées · SIRENE', p.domiciliees ? (p.domiciliees.length ? ['ok', p.domiciliees.length + ' à l’adresse'] : ['vide', 'aucune']) : p.statut === 'identifie' ? ['na', 'propriétaire déjà connu'] : att(false)],
+      ['Ventes à l’adresse · DVF', x.ventes ? ((x.ventes.ventes || []).length ? ['ok', x.ventes.ventes.length + ' vente' + (x.ventes.ventes.length > 1 ? 's' : '') + ' depuis 2014'] : ['vide', 'aucune vente depuis 2014']) : x.lat ? att(false) : ['na', 'sans position']],
+      ['Prix du secteur · DVF', att(x.prixM2, num(x.prixM2) + ' €/m² médian')],
+      ['Permis et travaux', x.permis ? (x.permis.length ? ['ok', x.permis.length + ' dossier' + (x.permis.length > 1 ? 's' : '')] : ['vide', 'aucun']) : att(false)],
+      ['LinkedIn des gérants · web', soc && p.dirigeant ? att(((p.contacts || {}).linkedin || []).length, ((p.contacts || {}).linkedin || []).length + ' profil' + (((p.contacts || {}).linkedin || []).length > 1 ? 's' : ''), 'aucun profil') : ['na', 'gérant inconnu']],
+      ['Vos clients · CRM', nCli ? ['ok', nCli + ' intéressé' + (nCli > 1 ? 's' : '')] : ['vide', 'aucun client']]
+    ];
+    return L;
+  }
+  function rdCarteSources(F) {
+    const L = rdSources(F);
+    const ic = { ok: '✓', vide: '–', cours: '…', na: '·' };
+    return '<div class="se-card"><h3>Sources interrogées automatiquement</h3><p class="se-hint" style="margin:4px 0 10px">Gratuites, lancées seules à l’ouverture de la fiche. Résultats gardés 30 jours.</p><ul class="rd-sources">' +
+      L.map((l) => '<li class="' + l[1][0] + '"><span class="rd-src-ic" aria-hidden="true">' + ic[l[1][0]] + '</span><span class="rd-src-nom">' + esc(l[0]) + '</span><span class="rd-src-res">' + esc(l[1][1] || '') + '</span></li>').join('') + '</ul></div>';
+  }
+  function rdBandeauEnrichi(F) {
+    const L = rdSources(F);
+    const ok = L.filter((l) => l[1][0] === 'ok').length; const cours = L.filter((l) => l[1][0] === 'cours').length;
+    if (!F.enrichi || cours) return '<div class="se-note rd-auto" style="margin-bottom:14px"><b>Enrichissement gratuit en cours</b> · ' + (L.length - cours) + ' sources sur ' + L.length + ' ont répondu. La fiche se complète toute seule (jusqu’à une minute la première fois).</div>';
+    return '<div class="se-note rd-auto fini" style="margin-bottom:14px"><b>Enrichissement gratuit terminé</b> · ' + L.length + ' sources interrogées, ' + ok + ' ont trouvé quelque chose. Téléphone et email du gérant : boutons « Lancer » ci-dessous, selon vos crédits.</div>';
+  }
+  // ---- Le logement selon le DPE (toutes les informations ADEME) ----
+  const RD_DPE_GROUPES = [['logement', 'Le logement'], ['energie', 'Énergie et factures'], ['equipements', 'Chauffage, eau chaude, ventilation'], ['isolation', 'Isolation et confort'], ['diagnostic', 'Le diagnostic']];
+  function rdCarteDpe(F) {
+    const x = F.fiche; const dd = x.dpeDetail;
+    const lien = x.numeroDpe ? '<a class="se-btn ghost sm" href="https://observatoire-dpe-audit.ademe.fr/afficher-dpe/' + encodeURIComponent(x.numeroDpe) + '" target="_blank" rel="noopener">Voir le DPE officiel</a>' : '';
+    if (!dd || !dd.groupes) return '<div class="se-card"><h3>Le logement selon le DPE</h3><p class="se-hint">' + (dd && dd.absent ? 'L’ADEME ne publie pas le détail de ce DPE.' : F.enrichi ? 'Détail du DPE indisponible pour le moment (base ADEME injoignable) : nouvel essai à la prochaine ouverture.' : 'Lecture du DPE complet à l’ADEME…') + '</p>' + lien + '</div>';
+    const G = dd.groupes;
+    const kv = (l) => '<div><span>' + esc(l.l) + '</span><b>' + esc(l.v) + '</b></div>';
+    const resume = [dd.hauteur ? dd.hauteur.toLocaleString('fr-FR') + ' m sous plafond' : '', dd.niveauxLogement > 1 ? dd.niveauxLogement + ' niveaux (duplex ou plus)' : '', dd.traversant ? 'traversant' : '', dd.coutAn ? num(dd.coutAn) + ' €/an d’énergie' : '', dd.ges ? 'GES ' + dd.ges : ''].filter(Boolean);
+    return '<div class="se-card"><div class="rd-dpe-tete"><h3 style="margin:0">Le logement selon le DPE</h3>' + lien + '</div>' +
+      (resume.length ? '<div class="rd-dpe-resume">' + resume.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '') +
+      RD_DPE_GROUPES.filter((g) => (G[g[0]] || []).length).map((g) => '<div class="rd-dpe-groupe"><span class="se-kicker">' + esc(g[1].toUpperCase()) + '</span><div class="se-kv">' + G[g[0]].map(kv).join('') + '</div></div>').join('') +
+      ((G.autres || []).length ? '<details class="rd-dpe-autres"><summary>Toutes les autres données du DPE · ' + G.autres.length + '</summary><div class="se-kv">' + G.autres.map(kv).join('') + '</div></details>' : '') +
+      '<p class="se-hint" style="margin:10px 0 0">Source : base des DPE de l’ADEME, lue le ' + dFR(dd.lu) + '.</p></div>';
+  }
+  // ---- Gérants : annuaire + fichier des décès + leurs autres sociétés ----
+  function rdGerantsSci(p) {
+    const sa = p.sciAnalyse;
+    if (!sa) return '';
+    const dirs = (sa.dirigeants || []).filter((d) => d.nom);
+    return '<div style="margin-top:12px"><span class="se-kicker">GÉRANTS · ANNUAIRE ET FICHIER DES DÉCÈS</span>' +
+      (sa.etat ? '<p class="se-hint" style="margin:4px 0">Société ' + esc(sa.etat) + (sa.dateFermeture ? ' le ' + esc(new Date(sa.dateFermeture).toLocaleDateString('fr-FR')) : '') + '.</p>' : '') +
+      (dirs.length ? '<ul class="rd-ul">' + dirs.map((d) => '<li><b>' + esc([d.prenom, String(d.nom || '').toUpperCase()].filter(Boolean).join(' ')) + '</b>' + (d.age && !d.deces ? ', ' + d.age + ' ans' : '') +
+        (d.deces ? ' <span class="rd-pastille orange">décédé' + (d.deces.date ? ' le ' + esc(String(d.deces.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$3/$2/$1')) : '') + '</span>' : d.decesVerifie ? ' <span class="se-hint">· aucun décès enregistré</span>' : '') +
+        ((d.autresSocietes || []).length ? '<div class="se-hint">Autres sociétés : ' + d.autresSocietes.map((o) => esc(o.nom || o.entreprise || o.siren || '')).filter(Boolean).join(', ') + '</div>' : '') + '</li>').join('') + '</ul>' : '<p class="se-hint">Aucun gérant personne physique publié.</p>') + '</div>';
+  }
   function viewRadarFiche(r) {
     const id = decodeURIComponent(r.param || '');
     const F = radar.fiches[id];
-    const retour = '<a class="se-btn ghost sm" href="#/radar">← Radar</a>';
-    if (!F) { chargerFicheRadar(id); return head('Radar', 'Fiche', '', retour) + '<div class="se-card"><p class="se-hint">Chargement…</p></div>'; }
-    if (F.chargement) return head('Radar', 'Fiche', '', retour) + '<div class="se-card"><p class="se-hint">Chargement…</p></div>';
-    if (F.erreur) return head('Radar', 'Fiche', '', retour) + '<div class="se-card"><p class="se-hint">' + esc(F.erreur) + '</p></div>';
+    const retour = '<a class="se-btn ghost sm" href="#/radar">← Biens</a>';
+    if (!F) { chargerFicheRadar(id); return head('Prospection', 'Fiche du bien', '', retour) + '<div class="se-card"><p class="se-hint">Chargement…</p></div>'; }
+    if (F.chargement) return head('Prospection', 'Fiche du bien', '', retour) + '<div class="se-card"><p class="se-hint">Chargement…</p></div>';
+    if (F.erreur) return head('Prospection', 'Fiche du bien', '', retour) + '<div class="se-card"><p class="se-hint">' + esc(F.erreur) + '</p></div>';
     const x = F.fiche; const p = x.proprietaire || {}; const ch = x.chances || { signaux: [] };
     const st = x.statut || 'a_revoir';
-    const enCours = !F.enrichi ? '<div class="se-note" style="margin-bottom:14px">Recherche en cours : gérant, LinkedIn, téléphone et email, annonces légales, ventes… La fiche se complète toute seule (jusqu’à une minute la première fois).</div>' : '';
+    const enCours = rdBandeauEnrichi(F);
     const bouton = (v, t) => '<button class="se-btn ' + (st === v ? '' : 'ghost ') + 'sm" data-act="radar-statut" data-id="' + esc(x.id) + '" data-statut="' + v + '">' + t + '</button>';
     const actions = retour + (x.leadId ? '<a class="se-btn sm" href="#/client/srv-' + esc(x.leadId) + '">Voir dans mes prospects</a>' : '<button class="se-btn sm" data-act="radar-prospect" data-id="' + esc(x.id) + '">+ Ajouter aux prospects</button>');
     const kv = (k, v) => v ? '<div><span>' + k + '</span><b>' + v + '</b></div>' : '';
@@ -5670,8 +5746,6 @@
         (!(c.telephones || []).length && !(c.emails || []).length ? '<p class="se-hint">' + (F.enrichi ? (c.linkedin ? 'Pas de téléphone ni d’email publiés par la société : passez par LinkedIn ou le courrier.' : 'Téléphones, emails et LinkedIn trouvés automatiquement avec la clé Exa (voir « Comment ça marche ? »).') : '') + '</p>' : '') +
         (c.sourcePro ? '<p class="se-hint">Coordonnées du gérant trouvées via ' + esc(c.sourcePro) + '.</p>' : '') +
         rdBlocCoordonnees(F, p) +
-
-        (F.kaspr && (c.linkedin || [])[0] ? '<button class="se-btn ghost sm" data-act="radar-kaspr" data-id="' + esc(x.id) + '" data-url="' + esc(c.linkedin[0].url) + '">Téléphone et email du gérant via Kaspr (profil LinkedIn ci-dessus)</button>' : '') +
         ((p.autresMandats || []).length ? '<div style="margin-top:12px"><span class="se-kicker">AUTRES SOCIÉTÉS DU GÉRANT · ' + p.autresMandats.length + '</span><ul class="rd-ul">' + p.autresMandats.slice(0, 10).map((m) => '<li><a href="https://annuaire-entreprises.data.gouv.fr/entreprise/' + esc(m.siren) + '" target="_blank" rel="noopener">' + esc(m.entreprise) + '</a> <span class="se-hint">' + esc([m.role, m.ville].filter(Boolean).join(' · ')) + '</span></li>').join('') + '</ul></div>' : (F.enrichi && p.dirigeant ? '<p class="se-hint">Aucun autre mandat trouvé pour ce gérant.</p>' : ''));
     } else {
       contact = '<div class="rd-proprio" style="margin:8px 0 12px">' + rdProprio(p, true) + '</div>' +
@@ -5700,6 +5774,7 @@
       ((F.memeImmeuble || []).length ? '<div style="margin-top:12px"><span class="se-kicker">AUTRES DPE DANS L’IMMEUBLE</span><ul class="rd-ul">' + F.memeImmeuble.map((m) => '<li><a href="#/radar-fiche/' + encodeURIComponent(m.id) + '">' + esc(etageTxt(m.etage) || 'étage ?') + ', ' + m.surface + ' m², DPE ' + esc(m.dpe || '?') + ' du ' + rdDate(m.dpeDate) + '</a></li>').join('') + '</ul></div>' : '') + '</div>';
     // 5. La société
     const societe = p.statut === 'identifie' ? '<div class="se-card"><h3>La société</h3><div class="se-kv" style="margin-top:12px">' + kv('SIREN', esc(p.siren)) + kv('Forme', esc(p.forme || '')) + kv('Créée le', p.societe && p.societe.creation ? esc(new Date(p.societe.creation).toLocaleDateString('fr-FR')) : '') + kv('Dans l’immeuble', num(p.lotsSociete) + ' lot' + (p.lotsSociete > 1 ? 's' : '') + ' sur ' + num(p.lotsImmeuble) + ' détenus par des sociétés') + '</div>' +
+      rdGerantsSci(p) +
       '<div style="margin-top:12px"><span class="se-kicker">ANNONCES LÉGALES (BODACC)</span>' + (p.bodacc ? (p.bodacc.length ? '<ul class="rd-ul">' + p.bodacc.slice(0, 8).map((a) => '<li><b>' + esc(a.date ? new Date(a.date).toLocaleDateString('fr-FR') : '') + '</b> · ' + esc(a.famille || a.type) + (a.detail ? '<div class="se-hint">' + esc(a.detail.slice(0, 180)) + '</div>' : '') + '</li>').join('') + '</ul>' : '<p class="se-hint">Aucune annonce publiée.</p>') : '<p class="se-hint">Recherche…</p>') + '</div>' +
       ((F.biensSociete || []).length ? '<div style="margin-top:12px"><span class="se-kicker">SES BIENS À PARIS · ' + F.biensSociete.length + '</span><ul class="rd-ul">' + F.biensSociete.slice(0, 12).map((b) => '<li>' + esc(b.adresse) + ' <span class="se-hint">· ' + esc(qLib('p' + Number(String(b.insee).slice(3)))) + ' · ' + b.lots + ' lot' + (b.lots > 1 ? 's' : '') + (b.niveaux.length ? ' (' + esc(b.niveaux.slice(0, 4).join(', ')) + ')' : '') + '</span></li>').join('') + '</ul></div>' : '') + '</div>' : '';
     // 5 bis. L'immeuble, étage par étage (fichier DGFiP : lots détenus par des sociétés)
@@ -5711,8 +5786,8 @@
       '<form data-form="radar-note" data-id="' + esc(x.id) + '" class="se-form-grid" style="margin-top:12px"><div class="se-field"><label>Rappel le</label><input class="se-input" type="date" name="rappel" value="' + esc(x.rappel || '') + '"/></div>' +
       '<div class="se-field full"><label>Note</label><textarea class="se-textarea" name="note" placeholder="Appel, lettre envoyée, réponse…"></textarea></div><div class="se-field full" style="display:flex;flex-direction:row"><button class="se-btn soft" type="submit">Enregistrer</button></div></form>' +
       ((x.historique || []).length ? '<ul class="rd-ul" style="margin-top:12px">' + x.historique.slice().reverse().map((h) => '<li><span class="se-hint">' + dFR(h.at) + (h.par ? ' · ' + esc(h.par) : '') + '</span> — ' + (h.action === 'statut' ? 'statut : ' + esc({ a_revoir: 'à revoir', en_cours: 'en cours', contacte: 'contacté', ecarte: 'écarté' }[h.valeur] || h.valeur) : esc(h.valeur)) + '</li>').join('') + '</ul>' : '') + '</div>';
-    return head('Radar · DPE du ' + rdDate(x.dpeDate), esc(x.type) + ' · ' + num(x.surface) + ' m² · ' + esc(qLib(x.quartier)), '📍 ' + ou + (x.prixBas ? ' · ' + mEuro(x.prixBas) + ' – ' + mEuro(x.prixHaut) : ''), actions) +
-      enCours + '<div class="se-split"><div class="se-grid" style="gap:18px">' + pourquoi + contacter + clients + '</div><div class="se-grid" style="gap:18px">' + suivi + bien + societe + immeuble + '</div></div>';
+    return head('Fiche du bien · DPE du ' + rdDate(x.dpeDate), esc(x.type) + ' · ' + num(x.surface) + ' m² · ' + esc(qLib(x.quartier)), '📍 ' + ou + (x.prixBas ? ' · ' + mEuro(x.prixBas) + ' – ' + mEuro(x.prixHaut) : ''), actions) +
+      enCours + '<div class="se-split"><div class="se-grid" style="gap:18px">' + pourquoi + contacter + clients + rdCarteSources(F) + '</div><div class="se-grid" style="gap:18px">' + suivi + bien + rdCarteDpe(F) + societe + immeuble + '</div></div>';
   }
   const radarNormC = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -7744,8 +7819,7 @@
     const groupe = (titre) => '<div class="se-nav-label" style="padding:14px 4px 4px">' + titre + '</div>';
     return '<h3>Menu</h3><p class="se-muted">Tout le CRM.</p><div class="se-list">' +
       groupe('Prospection') +
-      item('radar', ICONS.search, 'Radar') +
-      item('sci', ICONS.building, 'SCI') +
+      item('radar', ICONS.search, 'Trouver un bien') +
       item('recherches', ICONS.search, 'Recherches') +
       item('robot', ICONS.robot, 'Immo Data Robot', matchings().filter((m) => m.statut === 'nouveau').length) +
       item('notifications', ICONS.inbox, 'À prévenir', notifications().length) +
@@ -8127,22 +8201,11 @@
     'radar-coord-ouvrir': (el, id) => { radar.coordOuvert = id; radar.coordChoix = radar.coordChoix || {}; render(); rdChargerOutils(false); },
     'radar-coord-fermer': () => { radar.coordOuvert = null; render(); },
     'radar-coord-soldes': () => { radar.outilsCoord = null; render(); rdChargerOutils(true); },
-    'radar-coord-lancer': async (el, id) => {
-      const choix = radar.coordChoix || {};
-      const outils = (radar.outilsCoord || []).filter((o) => o.configure && !(o.soldeConnu && typeof o.solde === 'number' && o.solde <= 0) && choix[o.id] !== false).map((o) => o.id);
-      if (!outils.length) { toast('Cochez au moins un outil.', 'warn'); return; }
-      radar.coordEnCours = true; render();
-      try {
-        const r = await fetch('/api/radar/fiche/' + encodeURIComponent(id) + '/coordonnees', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ outils: outils, toutEssayer: !!choix._tout }) });
-        const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Recherche impossible');
-        const F = radar.fiches[id];
-        if (F && F.fiche) { F.fiche.proprietaire.coordPro = d.resultat; F.fiche.proprietaire.contacts = d.contacts; }
-        radar.outilsCoord = d.outils;
-        toast(d.resultat.trouve ? 'Coordonnées trouvées : ' + [d.resultat.telephone, d.resultat.email].filter(Boolean).join(' · ') : 'Aucun outil n’a trouvé de téléphone ni d’email pour ce gérant.', d.resultat.trouve ? 'ok' : 'warn');
-        chargerFicheRadar(id, false);
-      } catch (e) { toast(e.message, 'warn'); }
-      radar.coordEnCours = false; render();
+    'radar-coord-lancer': (el, id) => {
+      const outils = (radar.outilsCoord || []).filter((o) => o.configure && !(o.soldeConnu && typeof o.solde === 'number' && o.solde <= 0)).map((o) => o.id);
+      rdLancerCoord(id, outils, '_tout');
     },
+    'radar-coord-un': (el, id) => rdLancerCoord(id, [el.getAttribute('data-outil')], el.getAttribute('data-outil')),
     'radar-kaspr': async (el, id) => {
       const url = el.getAttribute('data-url');
       el.disabled = true; el.textContent = 'Recherche Kaspr…';
