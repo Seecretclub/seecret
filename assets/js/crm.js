@@ -5684,6 +5684,7 @@
     return '<div class="se-note rd-auto fini" style="margin-bottom:14px"><b>Enrichissement gratuit terminé</b> · ' + L.length + ' sources interrogées, ' + ok + ' ont trouvé quelque chose. Téléphone et email du gérant : boutons « Lancer » ci-dessous, selon vos crédits.</div>';
   }
   // ---- Le logement selon le DPE (toutes les informations ADEME) ----
+  const RD_DPE_PRINCIPAUX = ['surface_habitable_logement', 'typologie_logement', 'numero_etage_appartement', 'nombre_niveau_logement', 'hauteur_sous_plafond', 'logement_traversant', 'etiquette_dpe', 'etiquette_ges', 'cout_total_5_usages', 'type_energie_principale_chauffage', 'type_installation_chauffage', 'qualite_isolation_enveloppe', 'date_fin_validite_dpe'];
   const RD_DPE_GROUPES = [['logement', 'Le logement'], ['energie', 'Énergie et factures'], ['equipements', 'Chauffage, eau chaude, ventilation'], ['isolation', 'Isolation et confort'], ['diagnostic', 'Le diagnostic']];
   function rdCarteDpe(F) {
     const x = F.fiche; const dd = x.dpeDetail;
@@ -5694,8 +5695,18 @@
     const resume = [dd.hauteur ? dd.hauteur.toLocaleString('fr-FR') + ' m sous plafond' : '', dd.niveauxLogement > 1 ? dd.niveauxLogement + ' niveaux (duplex ou plus)' : '', dd.traversant ? 'traversant' : '', dd.coutAn ? num(dd.coutAn) + ' €/an d’énergie' : '', dd.ges ? 'GES ' + dd.ges : ''].filter(Boolean);
     return '<div class="se-card"><div class="rd-dpe-tete"><h3 style="margin:0">Le logement selon le DPE</h3>' + lien + '</div>' +
       (resume.length ? '<div class="rd-dpe-resume">' + resume.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '') +
-      RD_DPE_GROUPES.filter((g) => (G[g[0]] || []).length).map((g) => '<div class="rd-dpe-groupe"><span class="se-kicker">' + esc(g[1].toUpperCase()) + '</span><div class="se-kv">' + G[g[0]].map(kv).join('') + '</div></div>').join('') +
-      ((G.autres || []).length ? '<details class="rd-dpe-autres"><summary>Toutes les autres données du DPE · ' + G.autres.length + '</summary><div class="se-kv">' + G.autres.map(kv).join('') + '</div></details>' : '') +
+      (() => {
+        // Infos principales visibles, tout le reste sous « Plus d'infos ».
+        const tous = [].concat.apply([], RD_DPE_GROUPES.map((g) => G[g[0]] || []));
+        const princ = RD_DPE_PRINCIPAUX.map((k) => tous.find((l) => l.k === k)).filter(Boolean);
+        const pris = new Set(princ.map((l) => l.k));
+        const reste = RD_DPE_GROUPES.map((g) => [g[1], (G[g[0]] || []).filter((l) => !pris.has(l.k))]).filter((g) => g[1].length);
+        const nbReste = reste.reduce((t, g) => t + g[1].length, 0) + (G.autres || []).length;
+        return (princ.length ? '<div class="se-kv" style="margin-top:12px">' + princ.map(kv).join('') + '</div>' : '') +
+          (nbReste ? '<details class="rd-dpe-autres"><summary>Plus d’infos · ' + nbReste + '</summary>' +
+            reste.map((g) => '<div class="rd-dpe-groupe"><span class="se-kicker">' + esc(g[0].toUpperCase()) + '</span><div class="se-kv">' + g[1].map(kv).join('') + '</div></div>').join('') +
+            ((G.autres || []).length ? '<div class="rd-dpe-groupe"><span class="se-kicker">AUTRES DONNÉES DU DPE</span><div class="se-kv">' + G.autres.map(kv).join('') + '</div></div>' : '') + '</details>' : '');
+      })() +
       '<p class="se-hint" style="margin:10px 0 0">Source : base des DPE de l’ADEME, lue le ' + dFR(dd.lu) + '.</p></div>';
   }
   // ---- Gérants : annuaire + fichier des décès + leurs autres sociétés ----
