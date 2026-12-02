@@ -3678,6 +3678,22 @@ app.patch('/api/leads/:id', requireAdmin, (req, res) => {
   ['budgetMin', 'budgetMax', 'piecesMin', 'surfaceMin', 'surfaceMax', 'apport'].forEach((k) => { if (body[k] !== undefined) lead[k] = Math.max(0, Number(body[k]) || 0); });
   if (Array.isArray(body.quartiers)) lead.quartiers = body.quartiers.map(String);
   if (typeof body.courtier === 'boolean') lead.courtier = body.courtier;
+  // Suivi WhatsApp noté depuis le CRM (envois et réponses signalées par l'agent).
+  if (Array.isArray(body.whatsapp)) {
+    lead.whatsapp = body.whatsapp.filter((e) => e && typeof e.date === 'string').slice(-100).map((e) => ({
+      date: String(e.date).slice(0, 40), sens: e.sens === 'reponse' ? 'reponse' : 'envoye', texte: String(e.texte || '').slice(0, 2000)
+    }));
+  }
+  if (body.cadence === null) lead.cadence = null;
+  else if (body.cadence && typeof body.cadence === 'object') {
+    const cd = body.cadence;
+    lead.cadence = {
+      etape: Math.max(0, Math.min(10, Number(cd.etape) || 0)),
+      prochaine: typeof cd.prochaine === 'string' ? cd.prochaine.slice(0, 40) : null,
+      repondu: !!cd.repondu,
+      historique: Array.isArray(cd.historique) ? cd.historique.slice(-20).map((h) => ({ etape: Number(h && h.etape) || 0, date: String((h && h.date) || '').slice(0, 40) })) : []
+    };
+  }
   if (typeof body.bienAVendre === 'boolean') lead.bienAVendre = body.bienAVendre;
   // Pipeline Réseau (relance de masse — vue Réseau du CRM) : à_contacter / contacte /
   // a_relancer / converti / ecarte / hors_cible / a_completer. Avant ce correctif, ce

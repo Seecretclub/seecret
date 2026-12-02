@@ -905,3 +905,17 @@ body.se-maps-open { overflow: hidden; }
   .rd-sources li{grid-template-columns:20px minmax(0,1fr)}
   .rd-sources li .rd-src-res{grid-column:2;text-align:left}
 }
+
+/* Suivi WhatsApp dans le CRM */
+.se-wa2-tete { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.se-wa2-tete b { display: block; font-size: 18px; font-weight: 500; }
+.se-wa2-tete span:not(.se-pill) { font-size: 13px; color: var(--color-taupe); }
+.se-wa2-fil { margin-top: 12px; background: #efeae2; border-radius: 14px; padding: 14px; display: flex; flex-direction: column-reverse; gap: 8px; max-height: 300px; overflow-y: auto; }
+.se-wa2-bulle { max-width: 86%; border-radius: 12px; padding: 9px 12px; font-size: 14px; line-height: 1.45; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.se-wa2-bulle small { display: block; margin-top: 4px; font-size: 11px; color: #667781; }
+.se-wa2-bulle.envoye { align-self: flex-end; background: #d9fdd3; color: #111b21; }
+.se-wa2-bulle.recu { align-self: flex-start; background: #fff; color: #111b21; }
+.se-wa2-actions { margin-top: 12px; display: flex; }
+.se-wa2-actions .se-btn { width: 100%; justify-content: center; }
+.se-wa2-rep { margin-top: 12px; }
+.se-wa2-rep summary { cursor: pointer; font-size: 14px; color: var(--color-club-violet); font-weight: 500; }
