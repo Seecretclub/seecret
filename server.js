@@ -5947,8 +5947,32 @@ function pmLotsParcelle(insee, section, plan) {
   return b.parc.all(insee, String(n), String(n).padStart(4, '0'), String(plan)).map(pmLigneReparee)
     .filter((r) => pmSection(r[PMC.section]) === sec).map(pmLotDepuisLigne);
 }
-// Index par parcelle ajouté une fois au fichier déjà importé (quelques secondes).
-function pmAssurerIndexParcelle() {
+// Gros travaux de fond (index, rattrapage des DPE, fichier DGFiP) : un seul à la
+// fois, à la suite, pour que les pages du site restent rapides pendant ce temps.
+let FILE_LOURDE = Promise.resolve();
+function enFileLourde(nom, fn) {
+  const suite = FILE_LOURDE.then(() => fn()).catch((e) => console.error('[fond] ' + nom + ' :', (e && e.message) || e));
+  FILE_LOURDE = suite;
+  return suite;
+}
+// Exécute une requête SQL longue dans un fil séparé : le site ne l'attend pas.
+function sqlEnArrierePlan(fichier, sql) {
+  const { Worker } = require('worker_threads');
+  return new Promise((ok, ko) => {
+    const w = new Worker(
+      "const { workerData, parentPort } = require('worker_threads');" +
+      "const D = require(workerData.mod); const b = new D(workerData.f);" +
+      "b.pragma('busy_timeout = 60000'); b.exec(workerData.sql); b.close(); parentPort.postMessage('ok');",
+      { eval: true, workerData: { f: fichier, sql: sql, mod: require.resolve('better-sqlite3') } }
+    );
+    let fini = false;
+    w.once('message', () => { fini = true; ok(); });
+    w.once('error', (e) => { fini = true; ko(e); });
+    w.once('exit', (code) => { if (!fini) (code ? ko(new Error('arrêt du fil (code ' + code + ')')) : ok()); });
+  });
+}
+// Index par parcelle ajouté une fois au fichier déjà importé.
+async function pmAssurerIndexParcelle() {
   const f = path.join(PM_DIR, 'pm.db');
   if (!fs.existsSync(f)) return;
   try {
@@ -5959,14 +5983,13 @@ function pmAssurerIndexParcelle() {
     if (existe) return;
     const libre = placeLibreMo();
     if (libre !== null && libre < 80) { console.warn('[pm-locaux] index parcelle reporté : ' + libre + ' Mo libres'); return; }
+    const t0 = Date.now();
+    await sqlEnArrierePlan(f, 'CREATE INDEX IF NOT EXISTS i_lot_parc ON lot (insee, plan)');
     pmFermerBase();
-    const rw = new Database(f);
-    rw.exec('CREATE INDEX IF NOT EXISTS i_lot_parc ON lot (insee, plan)');
-    rw.close();
-    console.log('[pm-locaux] index par parcelle créé');
+    console.log('[pm-locaux] index par parcelle créé (' + Math.round((Date.now() - t0) / 1000) + ' s, en arrière-plan)');
   } catch (e) { console.error('[pm-locaux] index parcelle :', e.message); }
 }
-setTimeout(pmAssurerIndexParcelle, 45 * 1000);
+setTimeout(() => enFileLourde('index parcelle', pmAssurerIndexParcelle), 45 * 1000);
 function pmLignesSiren(siren) {
   const b = pmBase();
   if (b) return b.siren.all(siren).map(pmLigneReparee);
@@ -6849,7 +6872,10 @@ async function radarCharger(cle, arrs, per) {
   const annee = (pmMeta() || {}).annee || null;
   // Les périodes récentes chargent 31 jours d'un coup (aujourd'hui, semaine et mois en même temps).
   const crit = per.recent ? { depuis: radarPeriode('mois').de, jusqua: '' } : { depuis: per.de, jusqua: per.a };
-  await enParallele(arrs, 4, async (arr) => {
+  // Chargement automatique (rattrapage) : une zone à la fois, avec une pause,
+  // pour ne jamais ralentir le site. Une recherche lancée par l'agence garde 4 zones à la fois.
+  const auto = /^auto\|/.test(cle);
+  await enParallele(arrs, auto ? 1 : 4, async (arr) => {
     try {
       // Déjà chargé une fois : on ne redemande que ce qui a pu paraître depuis
       // (30 jours avant le dernier passage, car l'ADEME publie avec retard).
@@ -6869,13 +6895,15 @@ async function radarCharger(cle, arrs, per) {
         }
         rsEcrire(f);
       }));
-      ecrire(res);
+      // Par lots de 200, en rendant la main entre deux lots : le site reste réactif.
+      for (let i = 0; i < res.length; i += 200) { ecrire(res.slice(i, i + 200)); await new Promise((r) => setImmediate(r)); }
       job.lus += res.length;
       RS.couvSet.run(radarCouvertureCle(arr, per), nowISO());
       if (per.recent) RS.couvSet.run(arr.quartier + '|recent', nowISO());
       PM_CACHE.clear();
     } catch (e) { job.erreurs.push(arr.label + ' : ' + e.message); }
     job.faits++;
+    if (auto) await new Promise((r) => setTimeout(r, 1500));
   });
   job.enCours = false;
   radarPlafonner();
@@ -6928,14 +6956,15 @@ setTimeout(() => {
 }, 20 * 1000);
 // Toutes les heures : les DPE du mois pour tout Paris (pour « aujourd'hui »).
 if (RS) {
-  const rafraichir = () => {
+  // Paris, puis les zones ajoutées, puis leurs propriétaires : à la suite, jamais en même temps.
+  const rafraichir = () => enFileLourde('rattrapage des DPE', async () => {
     const per = radarPeriode('mois');
-    const arrs = RADAR_ARRONDISSEMENTS.filter((a) => !radarCouvert(a, per)); if (arrs.length) radarCharger('auto|recent', arrs, per);
-    const zs = RADAR_ZONES_SUP.filter((a) => !radarCouvert(a, per)); if (zs.length) radarCharger('auto|zones|recent', zs, per);
+    const arrs = RADAR_ARRONDISSEMENTS.filter((a) => !radarCouvert(a, per)); if (arrs.length) await radarCharger('auto|recent', arrs, per);
+    const zs = RADAR_ZONES_SUP.filter((a) => !radarCouvert(a, per)); if (zs.length) await radarCharger('auto|zones|recent', zs, per);
     // Propriétaires des zones ajoutées : on réessaie tant que ce n'est pas fait.
     const manq = RADAR_ZONES_SUP.filter((z) => !pmCommuneIndexee(z.insee)).map((z) => z.insee);
-    if (manq.length) pmAjouterCommunes(manq).catch(() => {});
-  };
+    if (manq.length) await pmAjouterCommunes(manq).catch(() => {});
+  });
   setTimeout(rafraichir, 90 * 1000);
   setInterval(rafraichir, 3600e3).unref();
 }
