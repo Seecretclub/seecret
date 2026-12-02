@@ -34,6 +34,9 @@ const nodemailer = require('nodemailer');
 const sw = require('@simplewebauthn/server');
 
 const app = express();
+// Pages, scripts, styles et réponses JSON compressés (gzip) : 3 à 5 fois plus
+// légers sur le réseau, sans rien changer à l'affichage.
+app.use(require('compression')());
 // Railway (et tout reverse proxy) : récupérer la vraie IP et le bon protocole.
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
@@ -10671,7 +10674,12 @@ app.use((req, res, next) => {
 // d'anciennes versions en cache pendant des heures après une mise à jour.
 app.use(express.static(__dirname, {
   dotfiles: 'deny', index: 'index.html',
-  setHeaders: (res, fichier) => { if (/\.(html|js|css)$/i.test(fichier)) res.setHeader('Cache-Control', 'no-cache'); }
+  setHeaders: (res, fichier) => {
+    if (/\.(html|js|css)$/i.test(fichier)) res.setHeader('Cache-Control', 'no-cache');
+    // Polices (nom unique par version) : gardées un an. Photos : une semaine.
+    else if (/\.woff2$/i.test(fichier)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    else if (/\.(jpe?g|png|webp|svg|ico)$/i.test(fichier)) res.setHeader('Cache-Control', 'public, max-age=604800');
+  }
 }));
 
 app.listen(PORT, () => {
