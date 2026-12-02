@@ -6997,11 +6997,24 @@
         '<div><b>' + pct(sa.tauxPlainte || 0) + '</b><span>plaintes spam (30 j) · seuil 0,1 %</span></div>' +
       '</div>' +
       '<div class="rl-dns"><span>Domaine d’envoi <b>' + esc(dom ? dom.domaine : '—') + '</b></span>' + (dom ? '<span>SPF ' + ok(dom.spf) + '</span><span>DKIM ' + ok(dom.dkim) + '</span><span>DMARC ' + ok(dom.dmarc) + (dom.dmarcPolitique ? ' <small>(' + esc(dom.dmarcPolitique) + ')</small>' : '') + '</span>' : '') +
-        '<span>Retour des rebonds ' + ok(E.webhook) + '</span></div>' +
+        '<span>Retour des rebonds ' + ok(E.webhook) + '</span><span>Réponses lues par le CRM ' + ok(!!E.reponses) + '</span></div>' +
       '<p class="se-hint" style="margin-top:8px">Envoi un par un, espacé de 45 s à 2 min, du lundi au vendredi de 9 h à 19 h, une seule relance par personne et par jour. Désinscription en un clic dans chaque email.</p></div>';
     const onglets = '<div class="se-tabs" style="margin:18px 0 12px">' + R.segments.map((x) => '<a href="#" data-act="relances-seg" data-id="' + x.id + '" class="' + (x.id === seg.id ? 'active' : '') + '">' + esc(x.libelle) + '<span>' + x.eligibles.length + '</span></a>').join('') + '</div>';
     const etapesTabs = '<div class="se-row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">' + [1, 2, 3].map((e) => '<button class="se-btn ' + (e === etape ? 'soft' : 'ghost') + ' sm" data-act="relances-etape" data-id="' + e + '"' + (etapes[e - 1].length ? '' : ' disabled') + '>' + (e === 1 ? '1re' : e + 'e') + ' relance · ' + etapes[e - 1].length + '</button>').join('') + '</div>';
     const arme = state.__relanceArme === seg.id + ':' + etape;
+    // Pilote automatique : les 3 messages de ce public (tels qu'affichés dans les
+    // onglets 1re, 2e, 3e relance) partent d'eux-mêmes aux bons délais.
+    const auto = (R.auto || {})[seg.id];
+    const autoArme = state.__relanceAutoArme === seg.id;
+    const pilote = '<div class="se-card rl-pilote' + (auto && auto.actif ? ' on' : '') + '" style="margin-bottom:12px"><div class="se-card-head"><h3>Pilote automatique' + (auto && auto.actif ? ' <span class="se-badge open">Activé</span>' : '') + '</h3>' +
+      (auto && auto.actif
+        ? '<button class="se-btn ghost sm" data-act="relances-auto" data-id="off">Arrêter</button>'
+        : autoArme ? '' : '<button class="se-btn soft sm" data-act="relances-auto-armer"' + (E.pause ? ' disabled' : '') + '>Activer pour ce public</button>') + '</div>' +
+      '<p class="se-hint" style="margin-top:6px">' + (auto && auto.actif
+        ? 'Activé le ' + dFR(auto.depuis) + ' par ' + esc(auto.par || '') + '. Chaque personne qui entre dans ce public reçoit la 1re relance, puis la 2e et la 3e aux délais prévus. Une réponse (email, WhatsApp, connexion, message) arrête sa série. Pour changer les messages : modifiez-les ci-dessous puis réactivez.'
+        : 'Plus besoin de revenir ici : une fois activé, les nouvelles personnes de ce public sont relancées d’elles-mêmes, avec les trois messages des onglets ci-dessous. Une réponse arrête la série ; les envois restent en heures de bureau et au rythme autorisé.') + '</p>' +
+      (autoArme ? '<div class="se-note" style="margin-top:10px">Activer avec les <b>trois messages</b> actuels (1re, 2e et 3e relance) ? Relisez-les avant de confirmer.</div><div class="se-row" style="gap:8px;margin-top:8px"><button class="se-btn sm" data-act="relances-auto" data-id="on">Confirmer</button><button class="se-btn ghost sm" data-act="relances-auto-desarmer">Annuler</button></div>' : '') +
+      '</div>';
     const corps = liste.length
       ? '<div class="rl-grille"><div class="se-card"><h3>Destinataires (' + choisis.length + ' / ' + liste.length + ')</h3><div class="rl-liste">' +
           liste.map((x) => '<label class="rl-dest"><input type="checkbox" data-relance-coche="' + esc(x.leadId) + '"' + (ex[x.leadId] ? '' : ' checked') + '/><span><b>' + esc(x.nom) + '</b><small>' + esc(x.email) + ' · ' + esc(x.raison) + '</small></span></label>').join('') + '</div></div>' +
@@ -7022,7 +7035,7 @@
       ? '<div class="se-card" style="margin-top:16px"><h3>Vagues envoyées</h3><div class="se-list" style="margin-top:6px">' + R.campagnes.map((c) => '<div class="se-list-item" style="flex-wrap:wrap;gap:8px"><div style="flex:1 1 220px;min-width:0"><div style="font-size:14px">' + esc(c.sujet) + '</div><div class="se-hint">' + esc((R.segments.find((x) => x.id === c.segment) || {}).libelle || c.segment) + ' · ' + (c.etape === 1 ? '1re' : c.etape + 'e') + ' relance · ' + dFR(c.envoyeLe) + ' · ' + esc(c.par || '') + '</div></div><span class="se-hint">' + c.envoyes + ' envoyé(s)' + (c.attente ? ' · ' + c.attente + ' en attente' : '') + (c.annules ? ' · ' + c.annules + ' écarté(s)' : '') + '</span>' + (c.attente ? '<button class="se-btn ghost sm" data-act="relances-annuler-file" data-id="' + esc(c.id) + '">Annuler l’attente</button>' : '') + '</div>').join('') + '</div></div>'
       : '';
     return head('Prospection', 'Relances email', 'Chaque vague est validée par vous, puis part progressivement pour protéger la réputation de seecret.fr.') +
-      sante + onglets + etapesTabs + corps + courrier + histo;
+      sante + onglets + pilote + etapesTabs + corps + courrier + histo;
   }
 
   function viewVisites() {
@@ -8385,6 +8398,22 @@
     'relances-etape': (el, id) => { state.__relanceEtape = Number(id); state.__relanceArme = ''; render(); },
     'relances-armer': () => { state.__relanceArme = (state.__relanceSeg || 'candidats') + ':' + (state.__relanceEtape || 0); const R = RELANCES; if (R) { const seg = R.segments.find((x) => x.id === (state.__relanceSeg || 'candidats')) || R.segments[0]; const et = [1, 2, 3].map((e) => seg.eligibles.filter((x) => x.etape === e)); const e = state.__relanceEtape && et[state.__relanceEtape - 1].length ? state.__relanceEtape : (et.findIndex((x) => x.length) + 1 || 1); state.__relanceArme = seg.id + ':' + e; } render(); },
     'relances-desarmer': () => { state.__relanceArme = ''; render(); },
+    'relances-auto-armer': () => { state.__relanceAutoArme = state.__relanceSeg || 'candidats'; render(); },
+    'relances-auto-desarmer': () => { state.__relanceAutoArme = ''; render(); },
+    'relances-auto': async (el, id) => {
+      const segId = state.__relanceSeg || 'candidats';
+      const seg = RELANCES && RELANCES.segments.find((x) => x.id === segId); if (!seg) return;
+      // Les trois messages : le brouillon modifié s'il existe, sinon le modèle.
+      const modeles = [1, 2, 3].map((e) => { const m = seg.modeles[e - 1] || {}; const s1 = BROUILLONS_RELANCE[segId + ':' + e + ':sujet']; const t1 = BROUILLONS_RELANCE[segId + ':' + e + ':texte']; return { sujet: s1 != null ? s1 : (m.sujet || ''), texte: t1 != null ? t1 : (m.texte || '') }; });
+      el.disabled = true;
+      try {
+        const r = await fetch('/api/relances/auto', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ segment: segId, actif: id === 'on', modeles: modeles }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Impossible');
+        state.__relanceAutoArme = ''; await chargerRelances(true);
+        toast(id === 'on' ? 'Pilote automatique activé pour ce public.' : 'Pilote automatique arrêté.', 'ok');
+      } catch (e) { el.disabled = false; toast(e.message, 'warn'); }
+    },
     'relances-envoyer': async (el) => {
       const [segId, etS] = String(state.__relanceArme || '').split(':'); const etape = Number(etS);
       const seg = RELANCES.segments.find((x) => x.id === segId); if (!seg) return;
