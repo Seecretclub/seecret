@@ -1766,6 +1766,7 @@
       biens: viewBiens,
       bien: viewBien,
       recherches: viewRecherches,
+      'recherches-club': viewRecherches,
       recherche: viewRecherche,
       robot: viewRobotDashboard,
       'robot-radar': viewRobot,
@@ -1855,9 +1856,10 @@
         { route: 'tableau', icon: 'home', label: 'Tableau de bord', aussi: ['pipeline'] },
         { route: 'notifications', icon: 'inbox', label: 'À faire', badge: notifications().length + verifEnAttente(), aussi: ['taches', 'verifications', 'a-faire'] }
       ] },
-      { id: 'acquereurs', label: 'Acquéreurs', icon: 'users', items: [
-        { route: 'clients', icon: 'users', label: 'Leads et clients', aussi: ['client', 'import'], sauf: () => state.filtres.leadType === 'prospecter', clic: 'aller-leads' },
-        { route: 'recherches', icon: 'search', label: 'Recherches', aussi: ['recherche'] },
+      { id: 'acquereurs', label: 'CRM agence', icon: 'users', items: [
+        { route: 'clients', icon: 'users', label: 'Leads', aussi: ['client', 'import'], sauf: () => state.filtres.leadType === 'prospecter', clic: 'aller-leads' },
+        { route: 'recherches', icon: 'search', label: 'Recherches des leads', aussi: ['recherche'] },
+        { route: 'biens', icon: 'building', label: 'Produits', aussi: ['bien'] },
         { route: 'rapprochements', icon: 'tag', label: 'Biens qui correspondent', badge: (state.radarUne && state.radarUne.semaine) || 0 }
       ] },
       { id: 'prospection', label: 'Prospection', icon: 'search', items: [
@@ -1865,13 +1867,11 @@
         { route: 'pipeline', icon: 'chat', label: 'Propriétaires à contacter', aussi: ['reseau'], si: (nom) => nom === 'clients' && state.filtres.leadType === 'prospecter' },
         { route: 'portefeuille-foncier', icon: 'building', label: 'Sociétés foncières', aussi: ['societe-fonciere'] }
       ] },
-      { id: 'biens', label: 'Biens', icon: 'building', items: [
-        { route: 'biens', icon: 'building', label: 'Produits', aussi: ['bien'] },
-        { route: 'biens-club', icon: 'building', label: 'Biens du club' }
-      ] },
-      { id: 'club', label: 'Le Club', icon: 'users', items: [
+      { id: 'club', label: 'Espace club', icon: 'users', items: [
         { route: 'demandes', icon: 'inbox', label: 'Candidatures', badge: demandesNouvelles(), aussi: ['demande'] },
         { route: 'membres', icon: 'users', label: 'Membres' },
+        { route: 'recherches-club', icon: 'search', label: 'Recherches des membres' },
+        { route: 'biens-club', icon: 'building', label: 'Biens du club' },
         { route: 'messages', icon: 'chat', label: 'Messages', badge: messagesNonLus() },
         { route: 'gazette', icon: 'chat', label: 'La Gazette' }
       ] },
@@ -1977,7 +1977,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À faire', 'a-faire': 'À faire', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Ancien radar (archive)', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Sociétés foncières', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Biens qui correspondent', tracking: 'Suivi des relances', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'À faire', taches: 'À faire', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À faire', 'a-faire': 'À faire', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches des leads', 'recherches-club': 'Recherches des membres', recherche: 'Recherche', robot: 'Ancien radar (archive)', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Sociétés foncières', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Biens qui correspondent', tracking: 'Suivi des relances', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'À faire', taches: 'À faire', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -4471,9 +4471,12 @@
       '</div>';
   }
 
+  // Membre du club = adhésion acceptée. Tout le reste est un lead du CRM.
+  // Une seule règle, utilisée partout (Leads, Membres, Recherches).
+  function estMembreClub(c) { return !!c && c.serveurStatut === 'accepte'; }
   function viewMembres() {
-    const membres = state.clients.filter((c) => c.serveurStatut === 'accepte' || c.statut === 'actif' || c.statut === 'client');
-    return head('Le Club', 'Membres', membres.length + ' membre(s) validé(s).', '') +
+    const membres = state.clients.filter(estMembreClub);
+    return head('Espace club', 'Membres', membres.length + ' membre(s) validé(s). Les personnes pas encore membres sont dans CRM agence › Leads.', '') +
       '<div class="se-card" style="padding:8px 16px">' +
         '<div class="se-table-wrap"><table class="se-table"><thead><tr><th>Membre</th><th>Email</th><th>Profil</th><th>Accès</th><th></th></tr></thead><tbody>' +
         membres.map((c) => '<tr><td><b style="font-weight:500">' + esc(nomClient(c)) + '</b></td><td class="se-hint">' + esc(c.email) + '</td><td>' + (c.type === 'vendeur' ? 'Vendeur' : c.type === 'acquereur' ? 'Acquéreur' : 'Mixte') + '</td><td>' + badgeClient(c.statut) + '</td><td><a class="se-btn ghost sm" href="#/client/' + c.id + '">Ouvrir</a></td></tr>').join('') +
@@ -4545,7 +4548,7 @@
   function viewBiensClub() {
     const list = (state.biensServeur || []).filter(surPlateforme);
     const prets = (state.biensServeur || []).filter((b) => !surPlateforme(b) && b.surSeecret !== false);
-    return head('Le Club', 'Biens du club', list.length + ' bien(s) visible(s) par les membres sur la plateforme.', '') +
+    return head('Espace club', 'Biens du club', list.length + ' bien(s) visible(s) par les membres. Les biens pas encore publiés sont dans CRM agence › Produits.', '') +
       (list.length
         ? '<div class="se-bien-grid">' + list.map(carteBien).join('') + '</div>'
         : '<div class="se-card se-empty"><div class="se-empty-title">Aucun bien sur la plateforme</div><p>Activez « Sur Seecret » sur la fiche d’un bien validé, en avant-première ou ouvert aux visites.</p></div>') +
@@ -6085,17 +6088,20 @@
     const type = state.filtres.typeClient || '';
     const leadType = state.filtres.leadType || 'plateforme';
     const isPlateforme = (c) => !!c.serverId;
+    // Les membres du club sont dans Espace club › Membres, plus ici.
+    const nbMembres = state.clients.filter(estMembreClub).length;
     const list = state.clients.filter((c) => {
+      if (estMembreClub(c)) return false;
       if (leadType === 'plateforme' && !isPlateforme(c)) return false;
       if (leadType === 'manuel' && isPlateforme(c)) return false;
       if (type && c.type !== type) return false;
       if (q && (nomClient(c) + ' ' + c.email + ' ' + (c.tags || []).join(' ')).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
-    const count = (lt) => state.clients.filter((c) => lt === 'plateforme' ? isPlateforme(c) : !isPlateforme(c)).length;
+    const count = (lt) => state.clients.filter((c) => !estMembreClub(c) && (lt === 'plateforme' ? isPlateforme(c) : !isPlateforme(c))).length;
     const nbProspecter = aProspecter().filter((c) => ['converti', 'ecarte', 'hors_cible'].indexOf(c.pipeline || 'a_contacter') === -1).length;
     const ongletsLeads = '<div class="se-tabs" style="margin-bottom:18px">' +
-        '<a href="#" data-act="filtre" data-id="leadType:plateforme" class="' + (leadType === 'plateforme' ? 'active' : '') + '">Leads Plateforme<span>' + count('plateforme') + '</span></a>' +
+        '<a href="#" data-act="filtre" data-id="leadType:plateforme" class="' + (leadType === 'plateforme' ? 'active' : '') + '">Candidats (plateforme)<span>' + count('plateforme') + '</span></a>' +
         '<a href="#" data-act="filtre" data-id="leadType:manuel" class="' + (leadType === 'manuel' ? 'active' : '') + '">Leads Manuels<span>' + count('manuel') + '</span></a>' +
         '<a href="#" data-act="filtre" data-id="leadType:prospecter" class="' + (leadType === 'prospecter' ? 'active' : '') + '">À prospecter<span>' + nbProspecter + '</span></a>' +
         '<a href="#" data-act="filtre" data-id="leadType:archives" class="' + (leadType === 'archives' ? 'active' : '') + '">Archivés<span>' + archivees('clients').length + '</span></a>' +
@@ -6290,7 +6296,11 @@
     const st = state.filtres.statutBien || '';
     const mk = state.filtres.marcheBien || '';
     const src = state.filtres.sourceBien || '';
-    const toutes = (state.biensServeur || []).concat(state.biens);
+    const tousBiens = (state.biensServeur || []).concat(state.biens);
+    // Produits = biens du CRM pas encore visibles dans le club. Ceux qui y sont
+    // vivent dans Espace club › Biens du club.
+    const nbDansClub = tousBiens.filter(surPlateforme).length;
+    const toutes = tousBiens.filter((b) => !surPlateforme(b));
     const sources = Array.from(new Set(toutes.map((b) => b.source).filter(Boolean)));
     const list = toutes.filter((b) => {
       if (st && (st === 'en_vente' || st === 'brouillon' || st === 'a_valider' ? etapeBien(b.statut) !== st : b.statut !== st)) return false;
@@ -6315,8 +6325,8 @@
       return head('Portefeuille', 'Biens archivés', 'Retirés du portefeuille, de la plateforme et du matching. Rien n’est supprimé.', '') + ongletsBiens + viewArchives('bien');
     }
 
-    return head('Portefeuille', 'Biens',
-      list.length + ' bien(s) · ' + euro(list.reduce((n, b) => n + b.prix, 0)) + ' de valeur de présentation.',
+    return head('CRM agence', 'Produits',
+      list.length + ' bien(s) du CRM, pas encore dans le club · ' + euro(list.reduce((n, b) => n + b.prix, 0)) + ' de valeur de présentation.' + (nbDansClub ? ' ' + nbDansClub + ' autre(s) déjà visible(s) par les membres : <a href="#/biens-club">Espace club › Biens du club</a>.' : ''),
       '<button class="se-btn" data-act="bien-nouveau">' + ICONS.plus + ' Nouveau bien</button>') +
       ongletsBiens +
       carteImportFiches() +
@@ -6766,7 +6776,10 @@
 
   function viewRecherches() {
     const tri = state.rechTri || 'recent';
-    let list = (state.recherchesServeur || []).concat(state.recherches).map((r) => ({ r, n: biensCompatibles(r, 50).length }));
+    const club = parseRoute().name === 'recherches-club';
+    let list = (state.recherchesServeur || []).concat(state.recherches)
+      .filter((r) => club === estMembreClub(clientDeRecherche(r)))
+      .map((r) => ({ r, n: biensCompatibles(r, 50).length }));
     list = tri === 'recent'
       ? list.sort((a, b) => (b.r.cree || '').localeCompare(a.r.cree || ''))
       : list.sort((a, b) => b.n - a.n);
@@ -6776,8 +6789,8 @@
       return head('Matching', 'Recherches archivées', 'Elles ne reçoivent plus de biens compatibles. Rien n’est supprimé.', '') + ongletsRech + viewArchives('recherche');
     }
     const triBtn = (id, label) => '<button class="se-btn ghost sm' + (tri === id ? ' is-on' : '') + '" data-act="recherches-tri" data-tri="' + id + '">' + label + '</button>';
-    return head('Matching', 'Recherches',
-      'Les critères de vos acquéreurs, confrontés en continu au portefeuille et aux données publiques.',
+    return head(club ? 'Espace club' : 'CRM agence', club ? 'Recherches des membres' : 'Recherches des leads',
+      club ? 'Ce que cherchent les membres du club. Les recherches de vos leads sont dans CRM agence › Recherches des leads.' : 'Ce que cherchent vos leads, pas encore membres du club. Les recherches des membres sont dans Espace club.',
       '<button class="se-btn" data-act="recherche-nouvelle">' + ICONS.plus + ' Nouvelle recherche</button>') +
       ongletsRech +
       '<div class="se-row" style="gap:6px;margin-bottom:12px">' + triBtn('recent', 'Plus récentes') + triBtn('match', 'Plus de correspondances') + '</div>' +
