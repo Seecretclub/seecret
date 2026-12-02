@@ -1226,9 +1226,10 @@
     const inconnus = [];
     const types = (rec.types && rec.types.length) ? rec.types : (rec.type ? [rec.type] : []);
     // Localisation 30
-    if (rec.quartiers && rec.quartiers.length) {
+    const secRec = secteursRecherche(rec);
+    if (secRec.length) {
       tot += 30;
-      if ((rb.quartiers || []).some((q) => rec.quartiers.indexOf(q) > -1)) s += 30;
+      if (secteursDuBien(rb).some((q) => secRec.indexOf(q) > -1)) s += 30;
       else inconnus.push('Localisation');
     } else if (rec.villes && rec.villes.length) {
       tot += 30;
@@ -1301,6 +1302,76 @@
     return { label: 'Faible', cls: 'muted' };
   }
 
+  // Critères éliminatoires : un bien hors du secteur, d'un autre type ou
+  // nettement hors de la fourchette de surface n'est jamais un rapprochement,
+  // même si le reste colle (avant, un appartement du 11ᵉ « matchait » une
+  // recherche à Neuilly parce que le type et la surface suffisaient).
+  function secteursDuBien(rb) {
+    if (rb.quartiers && rb.quartiers.length) return rb.quartiers;
+    const q = quartierDeCp(rb.codePostal);
+    return q ? [q.id] : [];
+  }
+  // Secteurs d'une recherche : identifiants (p11, neuilly…) ou texte libre des
+  // anciennes recherches (« 11e arrondissement, Paris », « Le Marais »…).
+  const QUARTIERS_NOMMES = {
+    'marais': ['p3', 'p4'], 'bastille': ['p4', 'p11', 'p12'], 'oberkampf': ['p11'], 'belleville': ['p10', 'p11', 'p19', 'p20'],
+    'saint-germain': ['p6', 'p7'], 'saint germain': ['p6', 'p7'], 'montmartre': ['p18'], 'batignolles': ['p17'], 'pigalle': ['p9', 'p18'],
+    'montparnasse': ['p6', 'p14', 'p15'], 'trocadero': ['p16'], 'passy': ['p16'], 'auteuil': ['p16'], 'ile saint-louis': ['p4'], 'ile de la cite': ['p1', 'p4'],
+    'saint-paul': ['p4'], 'republique': ['p3', 'p10', 'p11'], 'canal saint-martin': ['p10'], 'charonne': ['p11', 'p20'], 'nation': ['p11', 'p12', 'p20'],
+    'butte aux cailles': ['p13'], 'quartier latin': ['p5'], 'odeon': ['p6'], 'sentier': ['p2'], 'opera': ['p2', 'p9'], 'champs-elysees': ['p8'], 'monceau': ['p8', 'p17'],
+    'invalides': ['p7'], 'grenelle': ['p15'], 'buttes-chaumont': ['p19'], 'menilmontant': ['p20'], 'neuilly': ['neuilly'], 'boulogne': ['boulogne'], 'vincennes': ['vincennes']
+  };
+  function secteursRecherche(rec) {
+    const out = new Set();
+    (rec.quartiers || []).forEach((q) => {
+      const brut = String(q || '');
+      if (qSecteur(brut)) { out.add(brut); return; }
+      const t = brut.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const cp = /\b750(\d{2})\b/.exec(t);
+      if (cp && +cp[1] >= 1 && +cp[1] <= 20) out.add('p' + (+cp[1]));
+      const arr = /\b(\d{1,2})\s*(?:e|er|eme|ieme)\b/.exec(t);
+      if (arr && +arr[1] >= 1 && +arr[1] <= 20) out.add('p' + (+arr[1]));
+      Object.keys(QUARTIERS_NOMMES).forEach((k) => { if (t.indexOf(k) > -1) QUARTIERS_NOMMES[k].forEach((x) => out.add(x)); });
+    });
+    return Array.from(out);
+  }
+  function rapprochementPossible(rb, rec) {
+    const secRec = secteursRecherche(rec);
+    // Secteur de la recherche impossible à lire : on ne l'élimine pas sur ce point.
+    if (secRec.length) {
+      if (!secteursDuBien(rb).some((q) => secRec.indexOf(q) > -1)) return false;
+    } else if (rec.villes && rec.villes.length) {
+      if (!rec.villes.some((v) => String(rb.ville || '').toLowerCase().includes(String(v).toLowerCase()))) return false;
+    } else if (rec.codePostaux && rec.codePostaux.length) {
+      if (rec.codePostaux.indexOf(rb.codePostal) === -1) return false;
+    }
+    const types = (rec.types && rec.types.length) ? rec.types : (rec.type ? [rec.type] : []);
+    if (types.length && rb.type && !types.some((t) => String(t).toLowerCase() === String(rb.type).toLowerCase())) return false;
+    const surf = rb.surface_habitable_m2;
+    if (surf != null) {
+      if (rec.surfaceMin && surf < rec.surfaceMin * 0.9) return false;
+      if (rec.surfaceMax && surf > rec.surfaceMax * 1.1) return false;
+    }
+    return true;
+  }
+  const SEUIL_RAPPROCHEMENT = 60;
+  // Pastille du menu : nombre de BIENS (pas de couples bien × recherche) repérés
+  // ces 14 derniers jours qui collent à au moins une recherche active, et pas
+  // encore traités. Rien tant que les données du serveur ne sont pas chargées
+  // (sinon le chiffre sautait de 557 à 1 551 au rafraîchissement).
+  function badgeRobot() {
+    if (!state.robotSyncOk) return 0;
+    return memoRendu('badgeRobot', () => {
+      const limite = Date.now() - 14 * 864e5;
+      const ids = new Set();
+      matchings().forEach((m) => {
+        if (m.statut !== 'nouveau' || ids.has(m.bienId)) return;
+        const b = robotBien(m.bienId);
+        if (b && new Date(b.dateDetection || 0).getTime() >= limite) ids.add(m.bienId);
+      });
+      return ids.size;
+    });
+  }
   function matchings() { return memoRendu('matchings', matchingsCalcul); }
   function matchingsCalcul() {
     const biens = robotBiens();
@@ -1310,8 +1381,10 @@
     const avecClient = recherches.map((rec) => ({ rec: rec, client: clientDeRecherche(rec) })).filter((x) => x.client);
     biens.forEach((rb) => {
       avecClient.forEach(({ rec, client }) => {
+        if (rec.archive || rec.statut === 'suspendue' || rec.statut === 'archivee') return;
+        if (!rapprochementPossible(rb, rec)) return;
         const s = scoreRobotBien(rb, rec);
-        if (s.score < 40) return;
+        if (s.score < SEUIL_RAPPROCHEMENT) return;
         const key = rb.id + ':' + rec.id;
         const existing = anciens.get(key);
         if (existing) {
@@ -1588,6 +1661,7 @@
         // client réécrit en entier.
         if (rbtj.ok && Array.isArray(rbtj.dpeAuto)) state.dpeAuto = rbtj.dpeAuto.map(normalizeRobotBien);
         if (rbtj.ok && Array.isArray(rbtj.scanLog)) state.dpeScanLog = rbtj.scanLog;
+        if (rbtj.ok) state.robotSyncOk = true;
       } catch (e) { /* pas de biens radar persistés */ }
       // Indépendant des biens Radar : le Portefeuille foncier (sociétés FPMU × permis) peut exister
       // même sans aucun bien détecté — ne pas conditionner son chargement à rbtj.biens.length.
@@ -1791,7 +1865,7 @@
           nav('biens', r.name, 'building', 'Produits') +
           nav('recherches', r.name, 'search', 'Recherches') +
           nav('radar', r.name, 'search', 'Trouver un bien') +
-          nav('robot', r.name, 'robot', 'Immo Data Robot', (matchings().filter((m) => m.statut === 'nouveau').length) || '') +
+          nav('robot', r.name, 'robot', 'Immo Data Robot', badgeRobot() || '') +
           nav('notifications', r.name, 'inbox', 'À prévenir', (notifications().length) || '') +
         '</nav>' +
         '<div class="se-nav-label">Le Club</div>' +
@@ -7853,7 +7927,7 @@
       groupe('Prospection') +
       item('radar', ICONS.search, 'Trouver un bien') +
       item('recherches', ICONS.search, 'Recherches') +
-      item('robot', ICONS.robot, 'Immo Data Robot', matchings().filter((m) => m.statut === 'nouveau').length) +
+      item('robot', ICONS.robot, 'Immo Data Robot', badgeRobot()) +
       item('notifications', ICONS.inbox, 'À prévenir', notifications().length) +
       groupe('Le Club') +
       item('demandes', ICONS.inbox, 'Candidatures', demandesNouvelles()) +
