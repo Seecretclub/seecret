@@ -1359,6 +1359,21 @@
   // ces 14 derniers jours qui collent à au moins une recherche active, et pas
   // encore traités. Rien tant que les données du serveur ne sont pas chargées
   // (sinon le chiffre sautait de 557 à 1 551 au rafraîchissement).
+  // Pastille de « Trouver un bien » : DPE de la semaine qui correspondent à un
+  // client (membre ou lead), calculés par le serveur — le même chiffre que la
+  // une du radar. Rafraîchi au plus toutes les 10 minutes.
+  function badgeRadar() {
+    const u = state.radarUne;
+    if (!u || Date.now() - (state.radarUneAt || 0) > 10 * 60 * 1000) {
+      if (!state.radarUneEnCours) {
+        state.radarUneEnCours = true;
+        fetch('/api/radar/une', { credentials: 'same-origin' }).then((x) => x.json()).then((j) => {
+          if (j && j.ok) { state.radarUne = j; state.radarUneAt = Date.now(); render(); }
+        }).catch(() => {}).finally(() => { state.radarUneEnCours = false; state.radarUneAt = state.radarUneAt || Date.now(); });
+      }
+    }
+    return u ? (u.semaine || 0) : 0;
+  }
   function badgeRobot() {
     if (!state.robotSyncOk) return 0;
     return memoRendu('badgeRobot', () => {
@@ -1847,9 +1862,9 @@
         { route: 'rapprochements', icon: 'tag', label: 'Rapprochements' }
       ] },
       { id: 'prospection', label: 'Prospection', icon: 'search', items: [
-        { route: 'radar', icon: 'search', label: 'Trouver un bien', aussi: ['radar-fiche', 'sci'] },
+        { route: 'radar', icon: 'search', label: 'Trouver un bien', badge: badgeRadar(), aussi: ['radar-fiche', 'sci'] },
         { route: 'pipeline', icon: 'chat', label: 'Propriétaires à contacter', aussi: ['reseau'], si: (nom) => nom === 'clients' && state.filtres.leadType === 'prospecter' },
-        { route: 'robot', icon: 'robot', label: 'Immo Data Robot', badge: badgeRobot(), aussi: ['robot-radar', 'robot-proprietaires', 'robot-proprietaire', 'robot-opportunites', 'robot-bien', 'robot-dpe', 'portefeuille-foncier', 'bodacc', 'societe-fonciere'] }
+        { route: 'portefeuille-foncier', icon: 'building', label: 'Sociétés foncières', aussi: ['societe-fonciere'] }
       ] },
       { id: 'biens', label: 'Biens', icon: 'building', items: [
         { route: 'biens', icon: 'building', label: 'Produits', aussi: ['bien'] },
@@ -1869,7 +1884,8 @@
         { route: 'reglages', icon: 'tools', label: 'Agence et compte' }
       ].concat(superadmin ? [{ route: 'agents', icon: 'users', label: 'Agents' }] : []).concat([
         { route: 'relances', icon: 'chat', label: 'Relances email' },
-        { route: 'tracking', icon: 'search', label: 'Suivi des relances' }
+        { route: 'tracking', icon: 'search', label: 'Suivi des relances' },
+        { route: 'robot', icon: 'robot', label: 'Ancien radar (archive)', aussi: ['robot-radar', 'robot-proprietaires', 'robot-proprietaire', 'robot-opportunites', 'robot-bien', 'robot-dpe', 'bodacc'] }
       ]) }
     ];
   }
@@ -3352,7 +3368,10 @@
 
   function tabsRobot(active) {
     const t = (route, label) => '<a href="#/' + route + '" class="' + (active === route ? 'active' : '') + '">' + label + '</a>';
-    return '<div class="se-tabs" style="margin-bottom:14px">' +
+    // Le Portefeuille foncier vit maintenant dans Prospection : pas d'onglets de l'ancien radar.
+    if (active === 'portefeuille-foncier') return '';
+    return '<div class="se-note" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:0"><b>Ancien radar, gardé en archive.</b> « Trouver un bien » fait maintenant tout ce travail (DPE, propriétaires, SCI, signaux, clients intéressés).</span><a class="se-btn sm" href="#/radar">Ouvrir Trouver un bien</a></div>' +
+      '<div class="se-tabs" style="margin-bottom:14px">' +
       t('robot', 'Vue d’ensemble') + t('robot-radar', 'Radar') + t('robot-proprietaires', 'Propriétaires') + t('robot-opportunites', 'Signaux vendeurs') + t('portefeuille-foncier', 'Portefeuille foncier') + t('bodacc', 'Signaux BODACC') +
     '</div>';
   }
