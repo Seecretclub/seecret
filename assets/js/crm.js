@@ -2467,7 +2467,7 @@
     const nb = (id) => parBien.get(id) || 0;
     let biens = robotBiens().slice();
     if (state.robotPriorite) biens = biens.filter((b) => prioriteRobot(b).level === state.robotPriorite);
-    if (f.type) biens = biens.filter((b) => b.type === f.type);
+    if (f.type) { const t = String(f.type).toLowerCase(); biens = biens.filter((b) => String(b.type || '').toLowerCase() === t); }
     if (f.surfaceMin) biens = biens.filter((b) => (b.surface_habitable_m2 || 0) >= Number(f.surfaceMin));
     if (f.surfaceMax) biens = biens.filter((b) => (b.surface_habitable_m2 || 0) <= Number(f.surfaceMax));
     if (f.piecesMin) biens = biens.filter((b) => (b.pieces || 0) >= Number(f.piecesMin));
@@ -2499,7 +2499,8 @@
 
   function barreFiltresRobot() {
     const f = state.robotFiltres || {};
-    const types = ['Appartement', 'Maison', 'Duplex', 'Immeuble', 'Terrain'];
+    // Les seuls types que donne le DPE de l'ADEME.
+    const types = ['Appartement', 'Maison', 'Immeuble'];
     const sel = (name, opts, cur) => '<select class="se-select" data-rf="' + name + '">' + opts.map((o) => '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
     const chk = (name, label) => '<label class="se-check" style="cursor:pointer"><input type="checkbox" data-rf="' + name + '"' + (f[name] ? ' checked' : '') + ' style="margin-right:6px"/>' + label + '</label>';
     return '<h4 style="margin:0 0 2px">Filtres & tri</h4>' +
@@ -8414,7 +8415,6 @@
           const biens = r.data.results.map(mapSignalRobotBien);
           state.robotBiens = biens;
           state.robot = r.data;
-          state.robotFiltres = {};
           state.robotPage = 1;
           if (biens.length) { toast(biens.length + ' signal(s) DPE détecté(s).', 'ok'); }
           else { toast('Aucun signal DPE trouvé.', 'warn'); }
@@ -8441,7 +8441,6 @@
           const feats = (r.data.features || []).map(mapRobotBien);
           state.robotBiens = feats;
           state.robot = r.data;
-          state.robotFiltres = {};
           state.robotPage = 1;
           if (feats.length) { toast(feats.length + ' bien(s) trouvé(s) par le moteur.', 'ok'); }
           else { toast('Aucun bien trouvé.', 'warn'); }
@@ -8577,7 +8576,6 @@
             } catch (e) { /* cadastre indisponible */ }
           }
           state.robotBiens = biens;
-          state.robotFiltres = {};
           state.robotPage = 1;
           saveRobotBiens();
           toast(biens.length + ' bien(s) DPE détecté(s) — enrichissement automatique lancé.', 'ok');
@@ -9579,7 +9577,14 @@
       const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
       state.robotFiltres = state.robotFiltres || {};
       state.robotFiltres[key] = v;
+      state.robotPage = 1;
+      const y = window.scrollY;
+      const zone = document.querySelector('.se-main, main');
+      const yz = zone ? zone.scrollTop : 0;
       commit(); render();
+      window.scrollTo(0, y);
+      const zone2 = document.querySelector('.se-main, main');
+      if (zone2) zone2.scrollTop = yz;
     }
     if (e.target.matches('[data-dpe-toutes]')) {
       const on = e.target.checked;
