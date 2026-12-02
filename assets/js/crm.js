@@ -1842,12 +1842,13 @@
         { route: 'verifications', icon: 'check', label: 'Vérifications', badge: verifEnAttente() }
       ] },
       { id: 'acquereurs', label: 'Acquéreurs', icon: 'users', items: [
-        { route: 'clients', icon: 'users', label: 'Leads et clients', aussi: ['client', 'import', 'reseau'] },
+        { route: 'clients', icon: 'users', label: 'Leads et clients', aussi: ['client', 'import'], sauf: () => state.filtres.leadType === 'prospecter', clic: 'aller-leads' },
         { route: 'recherches', icon: 'search', label: 'Recherches', aussi: ['recherche'] },
         { route: 'rapprochements', icon: 'tag', label: 'Rapprochements' }
       ] },
       { id: 'prospection', label: 'Prospection', icon: 'search', items: [
         { route: 'radar', icon: 'search', label: 'Trouver un bien', aussi: ['radar-fiche', 'sci'] },
+        { route: 'pipeline', icon: 'chat', label: 'Propriétaires à contacter', aussi: ['reseau'], si: (nom) => nom === 'clients' && state.filtres.leadType === 'prospecter' },
         { route: 'robot', icon: 'robot', label: 'Immo Data Robot', badge: badgeRobot(), aussi: ['robot-radar', 'robot-proprietaires', 'robot-proprietaire', 'robot-opportunites', 'robot-bien', 'robot-dpe', 'portefeuille-foncier', 'bodacc', 'societe-fonciere'] }
       ] },
       { id: 'biens', label: 'Biens', icon: 'building', items: [
@@ -1872,7 +1873,11 @@
       ]) }
     ];
   }
-  const itemActif = (it, nom) => it.route === nom || (it.aussi || []).indexOf(nom) > -1;
+  const itemActif = (it, nom) => {
+    if (it.si && it.si(nom)) return true;
+    if (it.sauf && it.sauf()) return false;
+    return it.route === nom || (it.aussi || []).indexOf(nom) > -1;
+  };
   function menuOuverts() {
     try { return JSON.parse(localStorage.getItem('crm-menu-ouverts') || 'null') || ['jour', 'acquereurs', 'prospection']; } catch (e) { return ['jour', 'acquereurs', 'prospection']; }
   }
@@ -1889,7 +1894,7 @@
           '<span class="se-grp-chev" aria-hidden="true">›</span>' +
         '</button>' +
         (ouvert ? '<nav class="se-nav se-grp-sous">' + g.items.map((it) =>
-          '<a href="#/' + it.route + '" class="' + (itemActif(it, r.name) ? 'active' : '') + '"><span>' + it.label + '</span>' +
+          '<a href="#/' + it.route + '"' + (it.clic ? ' data-act="' + it.clic + '"' : '') + ' class="' + (itemActif(it, r.name) ? 'active' : '') + '"><span>' + it.label + '</span>' +
           (it.badge ? '<span class="se-count">' + it.badge + '</span>' : '') + '</a>').join('') + '</nav>' : '') +
       '</div>';
     };
