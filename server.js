@@ -9339,7 +9339,7 @@ async function traiterReponseRecue(data) {
   if (mailer) {
     await mailer.sendMail({
       from: '"Seecret · réponses" <' + FROM_EMAIL + '>', to: CONTACT_EMAIL, replyTo: de || undefined,
-      subject: 'Réponse de ' + (l ? (nomComplet(l) || de) : de || 'un contact') + ' : ' + String(data.subject || '').slice(0, 140),
+      subject: 'Réponse de ' + (l ? (nomComplet(l) || de) : de || 'un contact') + (String(data.subject || '').trim() ? ' : ' + String(data.subject).trim().slice(0, 140) : ''),
       html: (l ? '<p style="font-size:13px;color:#6f665c">Notée dans le CRM sur la fiche de ' + escHtml(nomComplet(l) || de) + ' ; ses relances sont arrêtées.</p>' : '<p style="font-size:13px;color:#6f665c">Expéditeur inconnu du CRM.</p>') + (corps.html || ('<pre style="white-space:pre-wrap;font-family:inherit">' + escHtml(texte) + '</pre>')),
       attachments: pj
     }).catch((e) => console.error('[réponses] transfert :', e.message));
