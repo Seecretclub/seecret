@@ -4742,9 +4742,57 @@ app.get('/api/robot-biens', requireAdmin, (req, res) => {
   res.json({ ok: true, biens: db.robotBiens || [], dpeAuto: db.dpeAuto || [], scanLog: db.dpeScanLog || [] });
 });
 
+// Radar (Immo Data Robot) : secteurs gardés, décision de l'agence du 2 décembre 2026 :
+// Paris, Neuilly-sur-Seine et Boulogne-Billancourt. Le reste a été supprimé.
+const ROBOT_SANS_ACCENT = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function robotBienGarde(b) {
+  if (!b) return false;
+  const cp = String(b.codePostal || (b.ademeBrut && b.ademeBrut.code_postal_ban) || '').trim();
+  if (/^\d{5}$/.test(cp)) return /^75\d{3}$/.test(cp) || cp === '92200' || cp === '92100';
+  const v = ROBOT_SANS_ACCENT(b.ville || (b.ademeBrut && b.ademeBrut.nom_commune_ban));
+  return /^paris\b/.test(v) || v === 'neuilly-sur-seine' || v === 'boulogne-billancourt';
+}
+const robotCleAdresse = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Une fois : suppression des biens hors de ces secteurs (biens du Radar et
+// détections du moteur quotidien). On garde seulement la liste des clés
+// supprimées, pour qu'un onglet du CRM resté ouvert ne les renvoie pas.
+(function robotNettoyageSecteurs() {
+  try {
+    const db = readDb();
+    if (db.robotNettoyageSecteurs) return;
+    const avant = (db.robotBiens || []).length + (db.dpeAuto || []).length;
+    const suppr = [];
+    const filtrer = (l) => (l || []).filter((b) => { if (robotBienGarde(b)) return true; suppr.push(b); return false; });
+    db.robotBiens = filtrer(db.robotBiens);
+    db.dpeAuto = filtrer(db.dpeAuto);
+    const ids = new Set(suppr.map((b) => b.parcelle || b.id).filter(Boolean));
+    db.robotEnrichment = (db.robotEnrichment || []).filter((f) => !ids.has(f.parcel_ref));
+    db.robotSupprimes = suppr.map((b) => ({ id: b.id || '', adresse: robotCleAdresse(b.adresse) }));
+    db.robotNettoyageSecteurs = { at: nowISO(), supprimes: suppr.length, gardes: avant - suppr.length };
+    writeDb(db);
+    console.log('[radar robot] ' + suppr.length + ' bien(s) hors Paris / Neuilly-sur-Seine / Boulogne-Billancourt supprimé(s), ' + (avant - suppr.length) + ' gardé(s).');
+  } catch (e) { console.error('[radar robot] nettoyage des secteurs :', e.message); }
+})();
+// Un enrichissement coupé par un redémarrage restait « en cours » pour toujours,
+// et le CRM interrogeait le serveur toutes les 2 secondes sans jamais s'arrêter.
+(function robotEnrichDebloquer() {
+  try {
+    const db = readDb();
+    const bloques = (db.robotEnrichment || []).filter((f) => f.statut === 'en_cours');
+    if (!bloques.length) return;
+    bloques.forEach((f) => { f.statut = 'erreur'; f.error = 'Interrompu par un redémarrage du site'; });
+    writeDb(db);
+  } catch (e) { /* rien */ }
+})();
 app.post('/api/robot-biens', requireAdmin, (req, res) => {
   const db = readDb();
-  const biens = Array.isArray(req.body && req.body.biens) ? req.body.biens : [];
+  let biens = Array.isArray(req.body && req.body.biens) ? req.body.biens : [];
+  const supprimes = db.robotSupprimes || [];
+  if (supprimes.length) {
+    const ids = new Set(supprimes.map((x) => x.id).filter(Boolean));
+    const adr = new Set(supprimes.map((x) => x.adresse).filter(Boolean));
+    biens = biens.filter((b) => !(b && ((b.id && ids.has(b.id)) || (b.adresse && adr.has(robotCleAdresse(b.adresse))))));
+  }
   db.robotBiens = biens;
   writeDb(db);
   res.json({ ok: true, count: biens.length });
@@ -4972,6 +5020,7 @@ async function scannerDpeRecherchesActives(db) {
         if (!key || dejaConnues.has(key)) return;
         dejaConnues.add(key);
         const b = dpeVersRobotBien(row);
+        if (!robotBienGarde(b)) return;
         b.rechercheOrigine = rec.id;
         nouveaux.push(b);
       });

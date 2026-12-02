@@ -1055,7 +1055,10 @@
   let ENRICH_POLL = null;
   function pollEnrichissement() {
     if (ENRICH_POLL) clearInterval(ENRICH_POLL);
+    const debut = Date.now();
     ENRICH_POLL = setInterval(async () => {
+      // Jamais plus de 3 minutes de suivi : le reste se verra au prochain rafraîchissement.
+      if (Date.now() - debut > 3 * 60 * 1000) { clearInterval(ENRICH_POLL); ENRICH_POLL = null; return; }
       try {
         const r = await fetch('/api/robot/enrichir-statut', { credentials: 'same-origin' }).then((x) => x.json());
         if (r.ok && r.biens) {
