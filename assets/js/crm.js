@@ -4540,7 +4540,7 @@
   function carteBien(b) {
     return '<a class="se-card se-bien" href="#/bien/' + b.id + '">' +
       '<div class="se-bien-photo">' + (photo(b) ? '<img src="' + photo(b) + '" alt=""/>' : '') + badgeBien(b.statut) + '</div>' +
-      '<div class="se-bien-body"><span class="se-sub">' + esc(b.refAgence || b.ref) + ' · ' + esc(b.type) + (surPlateforme(b) ? ' · <span style="color:var(--color-club-violet)">Sur Seecret</span>' : '') + '</span>' +
+      '<div class="se-bien-body"><span class="se-sub">' + esc(b.refAgence || b.ref) + ' · ' + esc(b.type) + (surPlateforme(b) ? ' · <span style="color:var(--color-club-violet);font-weight:600">Dans le club</span>' : '') + '</span>' +
       '<h3>' + esc(b.titre) + '</h3><span class="se-price">' + euro(b.prix) + '</span>' +
       (b.verifs || b.suiviAgence ? '<div class="se-row" style="gap:4px;margin-top:6px">' + badgesVerifs(b) + '</div>' : '') +
       '<div class="se-bien-foot">' + esc(qLabel(b.quartier)) + ' · ' + num(b.surface) + ' m² · ' + b.pieces + ' p.</div></div></a>';
@@ -4548,7 +4548,7 @@
   function viewBiensClub() {
     const list = (state.biensServeur || []).filter(surPlateforme);
     const prets = (state.biensServeur || []).filter((b) => !surPlateforme(b) && b.surSeecret !== false);
-    return head('Espace club', 'Biens du club', list.length + ' bien(s) visible(s) par les membres. Les biens pas encore publiés sont dans CRM agence › Produits.', '') +
+    return head('Espace club', 'Biens du club', list.length + ' bien(s) visible(s) par les membres. Ils restent aussi dans CRM agence › Produits, avec tous les autres biens.', '') +
       (list.length
         ? '<div class="se-bien-grid">' + list.map(carteBien).join('') + '</div>'
         : '<div class="se-card se-empty"><div class="se-empty-title">Aucun bien sur la plateforme</div><p>Activez « Sur Seecret » sur la fiche d’un bien validé, en avant-première ou ouvert aux visites.</p></div>') +
@@ -6297,10 +6297,11 @@
     const mk = state.filtres.marcheBien || '';
     const src = state.filtres.sourceBien || '';
     const tousBiens = (state.biensServeur || []).concat(state.biens);
-    // Produits = biens du CRM pas encore visibles dans le club. Ceux qui y sont
-    // vivent dans Espace club › Biens du club.
+    // Produits = TOUS les biens du CRM, y compris ceux publiés dans le club
+    // (on doit pouvoir tout chercher ici). Un onglet pour ne voir que l'un ou l'autre.
     const nbDansClub = tousBiens.filter(surPlateforme).length;
-    const toutes = tousBiens.filter((b) => !surPlateforme(b));
+    const perim = state.filtres.produitsClub || '';
+    const toutes = tousBiens.filter((b) => perim === 'club' ? surPlateforme(b) : perim === 'hors' ? !surPlateforme(b) : true);
     const sources = Array.from(new Set(toutes.map((b) => b.source).filter(Boolean)));
     const list = toutes.filter((b) => {
       if (st && (st === 'en_vente' || st === 'brouillon' || st === 'a_valider' ? etapeBien(b.statut) !== st : b.statut !== st)) return false;
@@ -6325,10 +6326,15 @@
       return head('Portefeuille', 'Biens archivés', 'Retirés du portefeuille, de la plateforme et du matching. Rien n’est supprimé.', '') + ongletsBiens + viewArchives('bien');
     }
 
+    const ongletsClub = '<div class="se-tabs" style="margin-bottom:14px">' +
+      '<a href="#" data-act="filtre" data-id="produitsClub:" class="' + (!perim ? 'active' : '') + '">Tous<span>' + tousBiens.length + '</span></a>' +
+      '<a href="#" data-act="filtre" data-id="produitsClub:hors" class="' + (perim === 'hors' ? 'active' : '') + '">Pas encore dans le club<span>' + (tousBiens.length - nbDansClub) + '</span></a>' +
+      '<a href="#" data-act="filtre" data-id="produitsClub:club" class="' + (perim === 'club' ? 'active' : '') + '">Dans le club<span>' + nbDansClub + '</span></a>' +
+    '</div>';
     return head('CRM agence', 'Produits',
-      list.length + ' bien(s) du CRM, pas encore dans le club · ' + euro(list.reduce((n, b) => n + b.prix, 0)) + ' de valeur de présentation.' + (nbDansClub ? ' ' + nbDansClub + ' autre(s) déjà visible(s) par les membres : <a href="#/biens-club">Espace club › Biens du club</a>.' : ''),
+      list.length + ' bien(s) · ' + euro(list.reduce((n, b) => n + b.prix, 0)) + ' de valeur de présentation. Un bien publié dans le club reste ici, marqué « Dans le club », et apparaît aussi dans Espace club › Biens du club.',
       '<button class="se-btn" data-act="bien-nouveau">' + ICONS.plus + ' Nouveau bien</button>') +
-      ongletsBiens +
+      ongletsBiens + ongletsClub +
       carteImportFiches() +
       '<div class="se-card pad-sm" style="margin-bottom:18px"><div class="se-filters">' +
         '<select class="se-select" data-filter="statutBien"><option value="">Tous les statuts</option>' +
