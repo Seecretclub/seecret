@@ -1576,6 +1576,9 @@
             bienInfo: l.bienInfo || null, agentId: l.agentId || null, demo: !!l.demo,
             archive: !!l.archive, archiveLe: l.archiveLe || '', archivePar: l.archivePar || ''
           });
+          // Suivi WhatsApp : on garde l'union de ce qui est noté ici et sur le serveur.
+          c.whatsapp = fusionWhatsapp(c.whatsapp, l.whatsapp);
+          if (l.cadence && (!c.cadence || ((l.cadence.historique || []).length >= ((c.cadence.historique || []).length)))) c.cadence = l.cadence;
           // Identité saisie dans la candidature : complète la fiche lead sans écraser l'agence.
           ['civilite', 'adresse', 'raisonSociale', 'siren', 'representant', 'ville'].forEach((k) => { if (!c[k] && l[k]) c[k] = l[k]; });
           if ((!c.natureLead || c.natureLead === 'personne') && (l.natureLead === 'sci' || l.natureLead === 'societe')) c.natureLead = l.natureLead;
@@ -1600,7 +1603,8 @@
             pipeline: l.pipeline || '', adresseBien: l.adresseBien || '', siren: l.siren || '', parcelle: l.parcelle || '', dirigeants: l.dirigeants || [],
             natureLead: l.natureLead || (l.type === 'sci' ? 'sci' : l.type === 'societe' ? 'societe' : 'personne'), civilite: l.civilite || '', adresse: l.adresse || '', raisonSociale: l.raisonSociale || '', representant: l.representant || '',
             agentId: l.agentId || null, demo: !!l.demo,
-            archive: !!l.archive, archiveLe: l.archiveLe || '', archivePar: l.archivePar || ''
+            archive: !!l.archive, archiveLe: l.archiveLe || '', archivePar: l.archivePar || '',
+            whatsapp: Array.isArray(l.whatsapp) ? l.whatsapp : [], cadence: l.cadence || null
           });
         }
       });
@@ -2435,7 +2439,7 @@
 
   function whatsappHref(tel, prenom, lien) {
     const msg = 'Bonjour ' + prenom + ', bonne nouvelle ! Votre demande a été validée par l\'agence Seecret. Connectez-vous pour découvrir le marché : ' + lien;
-    return 'https://wa.me/' + String(tel || '').replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(msg);
+    return 'https://wa.me/' + waNum(String(tel || '').replace(/[^0-9]/g, '')) + '?text=' + encodeURIComponent(msg);
   }
 
   // Confirmation affichée après CHAQUE action de validation/refus côté CRM
@@ -2445,7 +2449,7 @@
   // seul un clic humain sur le bouton déclenche l'ouverture de wa.me.
   function notifieModal(notif, titre) {
     const tel = notif && notif.tel ? String(notif.tel).replace(/[^0-9]/g, '') : '';
-    const wa = tel ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(notif.waMessage || notif.message || '') : '';
+    const wa = tel ? 'https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(notif.waMessage || notif.message || '') : '';
     return '<h3>' + esc(titre) + '</h3>' +
       '<p class="se-muted">Le client a été prévenu par email, et le même message l’attend dans son espace à la reconnexion.' + (tel ? '' : ' Pas de numéro de téléphone enregistré : pas de WhatsApp possible.') + '</p>' +
       '<div class="se-modal-foot" style="justify-content:flex-start;gap:8px">' +
@@ -4791,7 +4795,7 @@
       if (!r.ok) throw new Error(res.error || 'Erreur serveur');
       d.statut = 'validee';
       d.rdv = res.rdv || { date: date, heure: heure };
-      if (res.notif && res.notif.tel) d.__whatsapp = 'https://wa.me/' + String(res.notif.tel).replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(res.notif.waMessage || '');
+      if (res.notif && res.notif.tel) d.__whatsapp = 'https://wa.me/' + waNum(String(res.notif.tel).replace(/[^0-9]/g, '')) + '?text=' + encodeURIComponent(res.notif.waMessage || '');
       commit();
       ouvrirNotifieModal(res.notif, 'Visite confirmée — adresse envoyée');
     } catch (e) { toast('Confirmation impossible : ' + (e.message || 'erreur'), 'warn'); }
@@ -4813,7 +4817,7 @@
       d.__suite = { decision: decision, emailEnvoye: res.emailEnvoye !== false, emailErreur: res.emailErreur || '', notif: !!res.notif, tel: res.tel || '', at: new Date().toISOString() };
       setTimeout(() => { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); } }, 60);
       if (decision === 'valider' && res.lien) d.__whatsapp = whatsappHref(res.tel, res.prenom, res.lien);
-      else if (res.notif && res.notif.tel) d.__whatsapp = 'https://wa.me/' + String(res.notif.tel).replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(res.notif.waMessage || '');
+      else if (res.notif && res.notif.tel) d.__whatsapp = 'https://wa.me/' + waNum(String(res.notif.tel).replace(/[^0-9]/g, '')) + '?text=' + encodeURIComponent(res.notif.waMessage || '');
       const tv = (state.tachesVerif || []).find((x) => x.demandeId === serverId && x.statut === 'en_attente');
       if (tv) tv.statut = 'terminee';
       commit();
@@ -4858,7 +4862,7 @@
         const c = m.client, b = m.bien;
         const tel = (c.tel || '').replace(/[^0-9]/g, '');
         const texte = 'Bonjour ' + (c.prenom || '') + ', nous avons trouvé un bien qui correspond à votre recherche : ' + (b.titre || '') + ' — ' + euro(haiPour(b, c)) + ' honoraires inclus. Souhaitez-vous le visiter ? L’adresse vous sera communiquée à la confirmation de la visite.';
-        const wa = tel ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(texte) : null;
+        const wa = tel ? 'https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(texte) : null;
         const mailto = c.email ? 'mailto:' + c.email + '?subject=' + encodeURIComponent('Un bien pour vous : ' + (b.titre || '')) + '&body=' + encodeURIComponent(texte) : null;
         return '<div class="se-card">' +
           '<div class="se-row" style="justify-content:space-between;align-items:center">' +
@@ -4889,7 +4893,7 @@
     const relance = (c, motif) => {
       const tel = (c.tel || '').replace(/[^0-9]/g, '');
       const msg = 'Bonjour ' + (c.prenom || '') + ', ' + motif;
-      const wa = tel ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg) : null;
+      const wa = tel ? 'https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(msg) : null;
       const mailto = c.email ? 'mailto:' + c.email + '?subject=' + encodeURIComponent('Votre candidature Seecret') + '&body=' + encodeURIComponent(msg) : null;
       return (wa ? '<a class="se-btn soft sm" href="' + wa + '" target="_blank" rel="noopener">Relancer (WhatsApp)</a>' : '') +
         (mailto ? '<a class="se-btn ghost sm" href="' + mailto + '">Relancer (Email)</a>' : '');
@@ -4972,7 +4976,7 @@
       const c = n.clientId ? client(n.clientId) : null;
       const tel = c ? String(c.tel || '').replace(/[^0-9]/g, '') : '';
       const msg = c ? prevenirMessage(n, c) : '';
-      const wa = tel ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg) : '';
+      const wa = tel ? 'https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(msg) : '';
       return '<div class="se-list-item se-notif-item">' +
         '<div style="flex:1;min-width:0">' +
           '<div class="se-kicker" style="font-size:9.5px">' + esc(n.type.toUpperCase()) + '</div>' +
@@ -5002,7 +5006,7 @@
   ];
 
   function whatsappMessage(c) {
-    return 'Bonjour ' + (c.prenom || '') + ',\n\nJe me permets de vous contacter au sujet de votre bien situé ' + (c.adresseBien || c.ville || 'dans votre secteur') + '.\n\nJe souhaiterais échanger avec vous afin de savoir si vous envisagez une évolution de votre situation immobilière.\n\nSeriez-vous disponible pour un court échange ?\n\nBien cordialement,\nGabriel Taieb\nSeecret';
+    return 'Bonjour ' + (c.prenom || '') + ',\n\nJe me permets de vous contacter au sujet de votre bien ' + (c.adresseBien ? 'situé ' + c.adresseBien : c.ville ? 'à ' + c.ville : 'dans votre secteur') + '.\n\nJe souhaiterais échanger avec vous afin de savoir si vous envisagez une évolution de votre situation immobilière.\n\nSeriez-vous disponible pour un court échange ?\n\nBien cordialement,\nGabriel Taieb\nSeecret';
   }
 
   // Signaux vendeurs détectés pour un seul bien (sous-ensemble de signauxVendeurs(),
@@ -5117,11 +5121,12 @@
   }
 
   function cadenceDue(c) {
-    return !!(c.cadence && c.cadence.prochaine && new Date(c.cadence.prochaine).getTime() <= Date.now());
+    return !!(c.cadence && !c.cadence.repondu && c.cadence.prochaine && new Date(c.cadence.prochaine).getTime() <= Date.now());
   }
 
   function cadenceLabel(c) {
     if (!c.cadence || !c.cadence.historique || !c.cadence.historique.length) return '';
+    if (c.cadence.repondu) return 'A répondu · relances arrêtées';
     const e = c.cadence.etape;
     if (e === 1) return cadenceDue(c) ? 'Relance J+15 due' : 'Relance J+15 prévue le ' + dFR(c.cadence.prochaine);
     if (e === 2) return cadenceDue(c) ? 'Dernière relance J+45 due' : 'Dernière relance J+45 prévue le ' + dFR(c.cadence.prochaine);
@@ -5131,7 +5136,7 @@
 
   function reseauHref(c) {
     const tel = String(c.tel || '').replace(/[^0-9]/g, '');
-    return tel ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(cadenceMessage(c)) : '';
+    return tel ? 'https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(cadenceMessage(c)) : '';
   }
 
   function aProspecter() {
@@ -5165,11 +5170,12 @@
         '<div class="se-reseau-info">' +
           '<a href="#/client/' + c.id + '"><b>' + esc(nomClient(c)) + '</b></a>' +
           '<div class="se-hint">' + esc(c.source || 'Lead') + (c.adresseBien ? ' · ' + esc(c.adresseBien) : (c.ville ? ' · ' + esc(c.ville) : '')) + (cLabel ? ' · <span style="color:' + (cadenceDue(c) ? 'var(--color-alert)' : 'var(--color-taupe)') + '">' + esc(cLabel) + '</span>' : '') + '</div>' +
+          (waResume(c) ? '<div class="se-hint" style="color:var(--color-club-violet)">' + esc(waResume(c)) + '</div>' : '') +
           '<p class="se-reseau-msg">' + esc(msg.replace(/\n+/g, ' ')) + '</p>' +
         '</div>' +
         '<div class="se-reseau-actions">' +
           (tel
-            ? '<button class="se-btn sm" data-act="reseau-envoyer" data-id="' + c.id + '">' + ICONS.chat + ' Envoyer par WhatsApp</button>'
+            ? '<button class="se-btn sm" data-act="reseau-envoyer" data-id="' + c.id + '">' + ICONS.chat + ' ' + ((c.whatsapp || []).length ? 'Conversation WhatsApp' : 'Envoyer par WhatsApp') + '</button>'
             : '<span class="se-hint">Numéro indisponible</span>') +
         '</div>' +
       '</div>';
@@ -5213,6 +5219,70 @@
       '</div>';
   }
 
+  /* ------------------- WhatsApp : suivi sans quitter le CRM ------------------- */
+  // Le CRM ne peut pas lire WhatsApp (il faudrait l'API officielle de Meta) : il
+  // prépare le message, ouvre WhatsApp, et NOTE ce qui a été envoyé et les réponses
+  // signalées par l'agent. Le journal est gardé sur le lead (serveur) : visible
+  // depuis n'importe quel appareil.
+  // Numéro au format international pour wa.me : 06 12 34 56 78 → 33612345678.
+  // Sans ça, un numéro français écrit avec son 0 ouvrait une conversation vide.
+  function waNum(t) {
+    let d = String(t || '').replace(/[^0-9]/g, '');
+    if (/^00/.test(d)) d = d.slice(2);
+    if (/^0[1-9]\d{8}$/.test(d)) d = '33' + d.slice(1);
+    return d;
+  }
+  function fusionWhatsapp(a, b) {
+    const vus = new Set(); const out = [];
+    (a || []).concat(b || []).forEach((e) => {
+      if (!e || !e.date) return;
+      const k = e.date + '|' + (e.sens || '') + '|' + String(e.texte || '').slice(0, 40);
+      if (vus.has(k)) return; vus.add(k); out.push(e);
+    });
+    return out.sort((x, y) => new Date(x.date) - new Date(y.date)).slice(-100);
+  }
+  function waEnregistrer(c) {
+    commit();
+    if (c.serverId) {
+      fetch('/api/leads/' + c.serverId, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ pipeline: c.pipeline || 'a_contacter', whatsapp: c.whatsapp || [], cadence: c.cadence || null }) }).catch(() => {});
+    }
+  }
+  function waDernier(c) {
+    const l = c.whatsapp || [];
+    return l.length ? l[l.length - 1] : null;
+  }
+  function waResume(c) {
+    const d = waDernier(c);
+    if (!d) return '';
+    return (d.sens === 'reponse' ? 'A répondu' : 'Message envoyé') + ' le ' + dFR(d.date);
+  }
+  function waPanel(c) {
+    const tel = String(c.tel || '').replace(/[^0-9]/g, '');
+    const journal = c.whatsapp || [];
+    const etape = (PIPELINE_COLS.find(([k]) => k === (c.pipeline || 'a_contacter')) || [, 'À contacter'])[1];
+    const heure = (iso) => { try { const d = new Date(iso); return dFR(iso) + ' · ' + String(d.getHours()).padStart(2, '0') + ' h ' + String(d.getMinutes()).padStart(2, '0'); } catch (e) { return ''; } };
+    const bulle = (e) => e.sens === 'reponse'
+      ? '<div class="se-wa2-bulle recu"><div>' + (e.texte ? esc(e.texte) : '<i>A répondu</i>') + '</div><small>Réponse notée · ' + heure(e.date) + '</small></div>'
+      : '<div class="se-wa2-bulle envoye"><div>' + esc(e.texte || '').replace(/\n/g, '<br>') + '</div><small>Envoyé depuis le CRM · ' + heure(e.date) + '</small></div>';
+    return '<div class="se-wa2">' +
+      '<div class="se-wa2-tete"><div><b>' + esc(nomClient(c)) + '</b><span>' + esc(c.tel || 'Numéro indisponible') + '</span></div>' +
+        '<span class="se-pill">' + esc(etape) + '</span></div>' +
+      (cadenceLabel(c) ? '<p class="se-hint" style="margin:8px 0 0">' + esc(cadenceLabel(c)) + '</p>' : '') +
+      '<div class="se-wa2-fil">' + (journal.length ? journal.slice().reverse().map(bulle).join('') : '<p class="se-hint" style="text-align:center;margin:0">Aucun message noté pour l’instant.</p>') + '</div>' +
+      '<div class="se-field" style="margin-top:12px"><label for="wa-msg">Message (modifiable)</label><textarea class="se-textarea" id="wa-msg" style="min-height:140px">' + esc(cadenceMessage(c)) + '</textarea></div>' +
+      '<div class="se-wa2-actions">' +
+        (tel ? '<button class="se-btn" data-act="wa-envoyer" data-id="' + c.id + '">' + ICONS.chat + ' Ouvrir WhatsApp et noter l’envoi</button>' : '<button class="se-btn" disabled>Numéro indisponible</button>') +
+      '</div>' +
+      '<details class="se-wa2-rep"><summary>Il ou elle a répondu</summary>' +
+        '<div class="se-field" style="margin-top:8px"><label for="wa-rep">Ce qu’il ou elle a répondu (facultatif)</label><textarea class="se-textarea" id="wa-rep" style="min-height:70px" placeholder="Ex. : rappeler jeudi, ouvert à une estimation"></textarea></div>' +
+        '<button class="se-btn ghost sm" data-act="wa-reponse" data-id="' + c.id + '">Noter la réponse</button>' +
+      '</details>' +
+      '<div class="se-modal-foot"><button class="se-btn ghost" type="button" data-act="wa-fiche" data-id="' + c.id + '">Ouvrir la fiche</button><button class="se-btn ghost" type="button" data-act="modal-close">Fermer</button></div>' +
+      '<p class="se-hint" style="margin-top:8px">WhatsApp s’ouvre avec le message : c’est vous qui appuyez sur Envoyer. Le CRM note l’envoi et programme la relance (J+15, puis J+45). Une réponse notée arrête les relances.</p>' +
+    '</div>';
+  }
+
   function whatsappModal(c) {
     const tel = String(c.tel || '').replace(/[^0-9]/g, '');
     return '<h3>Envoyer par WhatsApp</h3><p class="se-muted">' + esc(nomClient(c)) + ' · ' + esc(c.tel || 'numéro indisponible') + '</p>' +
@@ -5237,6 +5307,7 @@
         '<div class="se-hint">' + typeLead(c) + (c.siren ? ' · SIREN ' + esc(c.siren) : '') + '</div>' +
         (c.adresseBien ? '<div class="se-hint">' + esc(c.adresseBien) + '</div>' : (c.ville ? '<div class="se-hint">' + esc(c.ville) + '</div>' : '')) +
         (c.tel || c.email ? '<div class="se-hint">' + esc(c.tel || '') + (c.tel && c.email ? ' · ' : '') + esc(c.email || '') + '</div>' : '<div class="se-hint muted">Aucun contact</div>') +
+        (waResume(c) ? '<div class="se-hint" style="color:var(--color-club-violet)">' + esc(waResume(c)) + '</div>' : '') +
         '<div class="se-pipe-actions">' +
           (tel ? '<button class="se-btn ghost sm" data-act="whatsapp-preview" data-id="' + c.id + '">WhatsApp</button>' : '') +
           '<a class="se-btn ghost sm" href="#/client/' + c.id + '">Fiche</a>' +
@@ -6001,6 +6072,7 @@
           ((estCandidatOuMembre(c) && biensPossedes.some((x) => x.validation === 'en_attente')) ? '<button class="se-btn soft" data-act="bien-valider" data-id="' + biensPossedes.find((x) => x.validation === 'en_attente').id + '">Valider ce bien</button>' : '') +
           (biensPossedes.length ? '<a class="se-btn ghost" href="#/bien/' + biensPossedes[0].id + '">Voir son Bien</a>' : '') +
           (recherches.length ? '<a class="se-btn ghost" href="#/recherche/' + recherches[0].id + '">Voir sa Recherche</a>' : '') +
+          (String(c.tel || '').replace(/[^0-9]/g, '') ? '<button class="se-btn ghost" data-act="whatsapp-preview" data-id="' + c.id + '">WhatsApp' + ((c.whatsapp || []).length ? ' · ' + (c.whatsapp || []).length : '') + '</button>' : '') +
           '<button class="se-btn ghost" data-act="historique" data-kind="lead" data-id="' + c.id + '">Historique</button>' +
           '<button class="se-btn ghost" data-act="client-editer" data-id="' + c.id + '">Modifier</button>' +
           '<button class="se-btn ghost" data-act="recherche-nouvelle" data-id="' + c.id + '">Nouvelle recherche</button>' +
@@ -8149,7 +8221,7 @@
         const r = await fetch('/api/demandes/' + encodeURIComponent(d.serverDemandeId || id) + '/visite-envoyer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ partie: partie, canal: canal, texte: zone.value }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'Envoi impossible');
-        if (j.whatsapp) { const url = 'https://wa.me/' + j.whatsapp.tel + '?text=' + encodeURIComponent(j.whatsapp.texte); if (fen) fen.location = url; else window.open(url, '_blank', 'noopener'); }
+        if (j.whatsapp) { const url = 'https://wa.me/' + waNum(j.whatsapp.tel) + '?text=' + encodeURIComponent(j.whatsapp.texte); if (fen) fen.location = url; else window.open(url, '_blank', 'noopener'); }
         delete BROUILLONS_PROPRIO[id + ':' + partie];
         await syncServeur(); render(); toast(canal === 'whatsapp' ? 'WhatsApp ouvert avec le message et les liens.' : 'Message envoyé.', 'ok');
       } catch (e) { if (fen) fen.close(); el.disabled = false; toast(e.message, 'warn'); }
@@ -8704,7 +8776,7 @@
       const n = notifications().find((x) => x.id === id);
       const c = n && n.clientId ? client(n.clientId) : null;
       if (!c) return;
-      modal = whatsappModal(c);
+      modal = waPanel(c);
       render();
     },
     'pipeline-deplacer': (el) => {
@@ -8725,14 +8797,43 @@
     'whatsapp-preview': (el) => {
       const c = client(el.getAttribute('data-id'));
       if (!c) return;
-      modal = whatsappModal(c);
+      modal = waPanel(c);
       render();
+    },
+    'wa-envoyer': (el, id) => {
+      const c = client(id);
+      if (!c) return;
+      const tel = String(c.tel || '').replace(/[^0-9]/g, '');
+      const ta = document.getElementById('wa-msg');
+      const texte = ta ? ta.value : cadenceMessage(c);
+      if (!tel) { toast('Numéro indisponible.', 'warn'); return; }
+      window.open('https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(texte), '_blank');
+      c.whatsapp = fusionWhatsapp(c.whatsapp, [{ date: new Date().toISOString(), sens: 'envoye', texte: texte.slice(0, 2000) }]);
+      if ((c.pipeline || 'a_contacter') === 'a_contacter' || c.pipeline === 'a_relancer') c.pipeline = 'contacte';
+      avancerCadence(c);
+      waEnregistrer(c);
+      modal = waPanel(c);
+      render();
+      toast('Envoi noté pour ' + nomClient(c) + '. Relance programmée.', 'ok');
+    },
+    'wa-fiche': (el, id) => { modal = null; location.hash = '#/client/' + id; render(); },
+    'wa-reponse': (el, id) => {
+      const c = client(id);
+      if (!c) return;
+      const ta = document.getElementById('wa-rep');
+      c.whatsapp = fusionWhatsapp(c.whatsapp, [{ date: new Date().toISOString(), sens: 'reponse', texte: ta ? ta.value.slice(0, 2000) : '' }]);
+      if (c.cadence) { c.cadence.prochaine = null; c.cadence.repondu = true; }
+      if ((c.pipeline || 'a_contacter') === 'a_contacter' || c.pipeline === 'a_relancer') c.pipeline = 'contacte';
+      waEnregistrer(c);
+      modal = waPanel(c);
+      render();
+      toast('Réponse notée. Les relances automatiques sont arrêtées.', 'ok');
     },
     'whatsapp-ouvrir': (el) => {
       const tel = el.getAttribute('data-tel');
       const msg = document.getElementById('wa-msg');
       const texte = msg ? msg.value : '';
-      window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(texte), '_blank');
+      window.open('https://wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(texte), '_blank');
       toast('WhatsApp ouvert. Pensez à consigner le contact après échange.', 'info');
     },
     'prospection-message': (el) => {
@@ -8756,19 +8857,8 @@
     'reseau-envoyer': (el, id) => {
       const c = client(id);
       if (!c) return;
-      const href = reseauHref(c);
-      if (!href) { toast('Numéro indisponible.', 'warn'); return; }
-      window.open(href, '_blank');
-      // Jamais d'envoi automatique : on ouvre WhatsApp, l'humain clique "Envoyer" lui-même.
-      // On avance juste le statut du lead de "à contacter" vers "contacté", et on fait progresser
-      // la cadence programmée (J+0 → J+15 → J+45) pour calculer la prochaine échéance de relance.
-      // skipCommit=true : window.open() retire le focus du champ de recherche, ce qui peut
-      // déclencher un re-rendu concurrent (sur blur) ; on ne committe/rend qu'une seule fois,
-      // à la fin, une fois toutes les mutations appliquées, pour éviter une collision de rendu.
-      if ((c.pipeline || 'a_contacter') === 'a_contacter') marquerPipeline(c, 'contacte', true);
-      avancerCadence(c);
-      commit();
-      toast('WhatsApp ouvert pour ' + nomClient(c) + '.', 'info');
+      modal = waPanel(c);
+      render();
     },
     'reseau-marquer-masse': (el) => {
       const vers = el.getAttribute('data-vers');
@@ -9143,7 +9233,7 @@
       const c = client(clientId);
       const message = (document.getElementById('preview-msg') ? document.getElementById('preview-msg').value : '');
       if (!c || !c.tel) { toast('Téléphone du client introuvable.', 'warn'); return; }
-      const wa = 'https://wa.me/' + String(c.tel).replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(message);
+      const wa = 'https://wa.me/' + waNum(String(c.tel).replace(/[^0-9]/g, '')) + '?text=' + encodeURIComponent(message);
       window.open(wa, '_blank');
     },
     'renvoyer-email': async (el, id) => {
@@ -9822,7 +9912,7 @@
         if (!r.ok) throw new Error('Erreur');
         const d = state.demandes.find((x) => (x.offreId === offreId) || x.id === offreId || x.serverDemandeId === offreId);
         if (d && res.contre) {
-          d.__whatsapp = 'https://wa.me/' + String(res.tel || '').replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent('Bonjour ' + (res.prenom || '') + ', nous vous proposons une contre-offre de ' + res.contre + ' €. Souhaitez-vous en discuter ?');
+          d.__whatsapp = 'https://wa.me/' + waNum(String(res.tel || '').replace(/[^0-9]/g, '')) + '?text=' + encodeURIComponent('Bonjour ' + (res.prenom || '') + ', nous vous proposons une contre-offre de ' + res.contre + ' €. Souhaitez-vous en discuter ?');
         }
         modal = null;
         commit();
