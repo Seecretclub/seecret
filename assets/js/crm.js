@@ -1829,6 +1829,74 @@
     if (r.name !== lastRoute) { window.scrollTo({ top: 0 }); lastRoute = r.name; }
   }
 
+  // Menu en 6 espaces + Réglages, avec sous-catégories (comme Immo Facile).
+  // Chaque sous-partie garde sa page actuelle : rien n'est supprimé.
+  // `aussi` : autres routes qui allument la même entrée (fiches, sous-onglets).
+  function menuEspaces() {
+    const superadmin = !!(state.moi && state.moi.role === 'superadmin');
+    return [
+      { id: 'jour', label: 'Aujourd’hui', icon: 'home', items: [
+        { route: 'tableau', icon: 'home', label: 'Tableau de bord', aussi: ['pipeline'] },
+        { route: 'notifications', icon: 'inbox', label: 'À prévenir', badge: notifications().length },
+        { route: 'taches', icon: 'check', label: 'Tâches', badge: tachesOuvertes().length },
+        { route: 'verifications', icon: 'check', label: 'Vérifications', badge: verifEnAttente() }
+      ] },
+      { id: 'acquereurs', label: 'Acquéreurs', icon: 'users', items: [
+        { route: 'clients', icon: 'users', label: 'Leads et clients', aussi: ['client', 'import', 'reseau'] },
+        { route: 'recherches', icon: 'search', label: 'Recherches', aussi: ['recherche'] },
+        { route: 'rapprochements', icon: 'tag', label: 'Rapprochements' }
+      ] },
+      { id: 'prospection', label: 'Prospection', icon: 'search', items: [
+        { route: 'radar', icon: 'search', label: 'Trouver un bien', aussi: ['radar-fiche', 'sci'] },
+        { route: 'robot', icon: 'robot', label: 'Immo Data Robot', badge: badgeRobot(), aussi: ['robot-radar', 'robot-proprietaires', 'robot-proprietaire', 'robot-opportunites', 'robot-bien', 'robot-dpe', 'portefeuille-foncier', 'bodacc', 'societe-fonciere'] }
+      ] },
+      { id: 'biens', label: 'Biens', icon: 'building', items: [
+        { route: 'biens', icon: 'building', label: 'Produits', aussi: ['bien'] },
+        { route: 'biens-club', icon: 'building', label: 'Biens du club' }
+      ] },
+      { id: 'club', label: 'Le Club', icon: 'users', items: [
+        { route: 'demandes', icon: 'inbox', label: 'Candidatures', badge: demandesNouvelles(), aussi: ['demande'] },
+        { route: 'membres', icon: 'users', label: 'Membres' },
+        { route: 'messages', icon: 'chat', label: 'Messages', badge: messagesNonLus() },
+        { route: 'gazette', icon: 'chat', label: 'La Gazette' }
+      ] },
+      { id: 'ventes', label: 'Ventes', icon: 'calendar', items: [
+        { route: 'visites', icon: 'calendar', label: 'Planning des visites' },
+        { route: 'offres', icon: 'tag', label: 'Offres', badge: offresNouvelles() }
+      ] },
+      { id: 'reglages', label: 'Réglages', icon: 'tools', bas: true, items: [
+        { route: 'reglages', icon: 'tools', label: 'Agence et compte' }
+      ].concat(superadmin ? [{ route: 'agents', icon: 'users', label: 'Agents' }] : []).concat([
+        { route: 'relances', icon: 'chat', label: 'Relances email' },
+        { route: 'tracking', icon: 'search', label: 'Suivi des relances' }
+      ]) }
+    ];
+  }
+  const itemActif = (it, nom) => it.route === nom || (it.aussi || []).indexOf(nom) > -1;
+  function menuOuverts() {
+    try { return JSON.parse(localStorage.getItem('crm-menu-ouverts') || 'null') || ['jour', 'acquereurs', 'prospection']; } catch (e) { return ['jour', 'acquereurs', 'prospection']; }
+  }
+  function menuEspacesHtml(r) {
+    const ouverts = menuOuverts();
+    const groupe = (g) => {
+      const actif = g.items.some((it) => itemActif(it, r.name));
+      const ouvert = actif || ouverts.indexOf(g.id) > -1;
+      const total = g.items.reduce((n, it) => n + (Number(it.badge) || 0), 0);
+      return '<div class="se-grp' + (ouvert ? ' ouvert' : '') + (actif ? ' actif' : '') + '">' +
+        '<button type="button" class="se-grp-tete" data-act="menu-grp" data-grp="' + g.id + '" aria-expanded="' + ouvert + '">' +
+          ICONS[g.icon] + '<span>' + g.label + '</span>' +
+          (!ouvert && total ? '<span class="se-count">' + total + '</span>' : '') +
+          '<span class="se-grp-chev" aria-hidden="true">›</span>' +
+        '</button>' +
+        (ouvert ? '<nav class="se-nav se-grp-sous">' + g.items.map((it) =>
+          '<a href="#/' + it.route + '" class="' + (itemActif(it, r.name) ? 'active' : '') + '"><span>' + it.label + '</span>' +
+          (it.badge ? '<span class="se-count">' + it.badge + '</span>' : '') + '</a>').join('') + '</nav>' : '') +
+      '</div>';
+    };
+    const gs = menuEspaces();
+    return '<div class="se-grps">' + gs.filter((g) => !g.bas).map(groupe).join('') + '</div>' +
+      '<div class="se-grps se-grps-bas">' + gs.filter((g) => g.bas).map(groupe).join('') + '</div>';
+  }
   function nav(route, active, icon, label, badge) {
     const actif = active === route || (route === 'radar' && (active === 'sci' || active === 'radar-fiche'));
     return '<a href="#/' + route + '" class="' + (actif ? 'active' : '') + '">' + ICONS[icon] +
@@ -1862,41 +1930,7 @@
       '<aside class="se-side">' +
         '<a class="se-brand" href="#/tableau"><span class="se-logo">S</span><span><b>Seecret</b><small>CRM agence</small></span></a>' +
         '<div class="se-nav-scroll">' +
-        '<nav class="se-nav">' +
-          nav('tableau', r.name, 'home', 'Tableau de bord') +
-        '</nav>' +
-        '<div class="se-nav-label">Prospection</div>' +
-        '<nav class="se-nav">' +
-          nav('clients', r.name, 'users', 'Leads') +
-          nav('biens', r.name, 'building', 'Produits') +
-          nav('recherches', r.name, 'search', 'Recherches') +
-          nav('radar', r.name, 'search', 'Trouver un bien') +
-          nav('robot', r.name, 'robot', 'Immo Data Robot', badgeRobot() || '') +
-          nav('notifications', r.name, 'inbox', 'À prévenir', (notifications().length) || '') +
-        '</nav>' +
-        '<div class="se-nav-label">Le Club</div>' +
-        '<nav class="se-nav">' +
-          nav('demandes', r.name, 'inbox', 'Candidatures', demandesNouvelles() || '') +
-          nav('membres', r.name, 'users', 'Membres') +
-          nav('biens-club', r.name, 'building', 'Biens') +
-          nav('gazette', r.name, 'chat', 'La Gazette') +
-        '</nav>' +
-        '<div class="se-nav-label">Intelligence</div>' +
-        '<nav class="se-nav se-nav-more">' +
-          nav('rapprochements', r.name, 'tag', 'Rapprochements') +
-          nav('tracking', r.name, 'search', 'Tracking') +
-          nav('relances', r.name, 'chat', 'Relances email') +
-        '</nav>' +
-        '<div class="se-nav-label">Suivi</div>' +
-        '<nav class="se-nav se-nav-more">' +
-          nav('visites', r.name, 'calendar', 'Planning') +
-          nav('offres', r.name, 'tag', 'Offres', offresNouvelles() || '') +
-          nav('taches', r.name, 'check', 'Tâches', tachesOuvertes().length || '') +
-          nav('verifications', r.name, 'check', 'Vérifications', verifEnAttente() || '') +
-          nav('messages', r.name, 'chat', 'Messages', messagesNonLus() || '') +
-          nav('reglages', r.name, 'tools', 'Réglages') +
-          (state.moi && state.moi.role === 'superadmin' ? nav('agents', r.name, 'users', 'Agents') : '') +
-        '</nav>' +
+        menuEspacesHtml(r) +
         '<nav class="se-nav">' +
           '<a href="#" class="se-more" data-act="more">' + ICONS.grid + '<span>Plus</span></a>' +
         '</nav>' +
@@ -8011,28 +8045,7 @@
     const item = (route, icon, label, badge, href) => '<a class="se-list-item" href="' + (href || ('#/' + route)) + '" style="text-decoration:none;color:inherit;padding:14px 4px">' + icon + '<span style="flex:1;margin-left:10px">' + label + '</span>' + (badge ? '<span class="se-badge offer">' + badge + '</span>' : '') + '</a>';
     const groupe = (titre) => '<div class="se-nav-label" style="padding:14px 4px 4px">' + titre + '</div>';
     return '<h3>Menu</h3><p class="se-muted">Tout le CRM.</p><div class="se-list">' +
-      groupe('Prospection') +
-      item('radar', ICONS.search, 'Trouver un bien') +
-      item('recherches', ICONS.search, 'Recherches') +
-      item('robot', ICONS.robot, 'Immo Data Robot', badgeRobot()) +
-      item('notifications', ICONS.inbox, 'À prévenir', notifications().length) +
-      groupe('Le Club') +
-      item('demandes', ICONS.inbox, 'Candidatures', demandesNouvelles()) +
-      item('membres', ICONS.users, 'Membres') +
-      item('biens-club', ICONS.building, 'Biens du Club') +
-      item('gazette', ICONS.chat, 'La Gazette') +
-      groupe('Intelligence') +
-      item('rapprochements', ICONS.tag, 'Rapprochements') +
-      item('tracking', ICONS.search, 'Tracking') +
-      item('relances', ICONS.chat, 'Relances email') +
-      groupe('Suivi') +
-      item('visites', ICONS.calendar, 'Planning') +
-      item('offres', ICONS.tag, 'Offres', offresNouvelles()) +
-      item('taches', ICONS.check, 'Tâches') +
-      item('verifications', ICONS.check, 'Vérifications', verifEnAttente()) +
-      item('messages', ICONS.chat, 'Messages') +
-      item('reglages', ICONS.tools, 'Réglages') +
-      (state.moi && state.moi.role === 'superadmin' ? item('agents', ICONS.users, 'Agents') : '') +
+      menuEspaces().map((g) => groupe(g.label) + g.items.map((it) => item(it.route, ICONS[it.icon], it.label, it.badge)).join('')).join('') +
       item('espace', ICONS.out, 'Espace membre', 0, 'espace.html') +
       '</div>';
   }
@@ -8056,6 +8069,18 @@
 
   const actions = {
     'more': () => { modal = moreSheet(); render(); },
+    'menu-grp': (el) => {
+      const id = el.getAttribute('data-grp');
+      const r = parseRoute();
+      const g = menuEspaces().find((x) => x.id === id);
+      // Un espace qui contient la page ouverte reste ouvert.
+      if (g && g.items.some((it) => itemActif(it, r.name))) return;
+      const o = menuOuverts();
+      const i = o.indexOf(id);
+      if (i > -1) o.splice(i, 1); else o.push(id);
+      try { localStorage.setItem('crm-menu-ouverts', JSON.stringify(o)); } catch (e) { /* rien */ }
+      render();
+    },
     'modal-close': (el, id, e) => {
       if (e.target.closest('[data-stop]') && !e.target.hasAttribute('data-act')) return;
       modal = null; modalLarge = false; state.__previewMsg = undefined; render();
