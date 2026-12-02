@@ -635,8 +635,9 @@ function texteDepuisHtml(html) {
     .replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/gi, '$2 ($1)').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-async function sendViaResend({ from, to, subject, html, text, replyTo, headers, expediteur, tags }) {
+async function sendViaResend({ from, to, subject, html, text, replyTo, headers, expediteur, tags, attachments }) {
   const corps = { from: expediteur ? withResendFrom(from).replace(/<[^>]+>/, '<' + expediteur + '>') : withResendFrom(from), to: Array.isArray(to) ? to : [to], subject, html, text: text || texteDepuisHtml(html) };
+  if (Array.isArray(attachments) && attachments.length) corps.attachments = attachments;
   if (replyTo) corps.reply_to = replyTo;
   if (headers) corps.headers = headers;
   if (tags) corps.tags = tags;
@@ -9084,12 +9085,18 @@ const SOURCES_IMPORTEES = /^(Fichier|Radar|Outil SCI|Aucadastre|ADEME|DVF|Datagm
 function estImporte(l) { return l.projet === 'prospect' || SOURCES_IMPORTEES.test(String(l.source || '')); }
 function jetonDesinscription(l) { if (!l.jetonDesinscription) l.jetonDesinscription = crypto.randomBytes(16).toString('hex'); return l.jetonDesinscription; }
 function joursDepuis(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? 99999 : Math.floor((Date.now() - t) / 864e5); }
+// Ce qui vient du contact lui-même (et jamais de l'agence) : seul ça compte
+// comme une réponse qui arrête une série de relances. Avant, la relance envoyée
+// ou une simple modification de la fiche par l'agent comptaient aussi : la série
+// pouvait s'arrêter dès le premier message.
+const ECHANGES_ENTRANTS = ['relance_interesse', 'message_membre', 'candidature_envoyee', 'document_envoye', 'visite_demandee', 'visite_reponse', 'offre_faite', 'recherche_creee', 'bien_suivi', 'reponse_email', 'reponse_whatsapp', 'desinscription'];
 function dernierEchange(db, l) {
-  let d = l.majLe || l.cree || '';
+  let d = l.cree || '';
   const voir = (x) => { if (x && x > d) d = x; };
-  (db.activites || []).forEach((a) => { if (a.leadId === l.id) voir(a.at); });
-  (db.messages || []).forEach((m) => { if (m.leadId === l.id && !m.interne) voir(m.at); });
+  (db.activites || []).forEach((a) => { if (a.leadId === l.id && ECHANGES_ENTRANTS.indexOf(a.type) > -1) voir(a.at); });
+  (db.messages || []).forEach((m) => { if (m.leadId === l.id && !m.interne && m.de !== 'agent') voir(m.at); });
   (db.demandes || []).forEach((x) => { if (x.leadId === l.id) voir(x.cree); });
+  voir(l.derniereConnexion); voir(l.derniereReponse);
   return d;
 }
 function piecesManquantes(l) {
@@ -9132,7 +9139,7 @@ function publicRelance(db, segment) {
     if ((db.fileRelances || []).some((x) => x.leadId === l.id && x.segment === segment && x.statut === 'attente')) return;
     const r = (l.relances || {})[segment] || { n: 0 };
     // Une réponse après la dernière relance (connexion, message, candidature) arrête la série.
-    if (r.n >= 3 || (r.derniere && segment !== 'candidats' && dernierEchange(db, l) > r.derniere && segment !== 'proprietaires') || (segment === 'inactifs' && r.derniere && (l.derniereConnexion || '') > r.derniere)) { exclus++; return; }
+    if (r.n >= 3 || (r.derniere && (l.derniereReponse || '') > r.derniere) || (r.derniere && segment !== 'candidats' && dernierEchange(db, l) > r.derniere && segment !== 'proprietaires') || (segment === 'inactifs' && r.derniere && (l.derniereConnexion || '') > r.derniere)) { exclus++; return; }
     if (r.n > 0 && joursDepuis(r.derniere) < DELAIS_RELANCE[r.n]) return;
     eligibles.push({ leadId: l.id, nom: (l.natureLead === 'sci' || l.natureLead === 'societe') && l.raisonSociale ? l.raisonSociale : (nomComplet(l) || l.raisonSociale || l.email), prenom: l.prenom || '', email: l.email, etape: r.n + 1, raison: raison, depuis: debut });
   });
@@ -9190,6 +9197,9 @@ function emailRelanceHtml(texte, desinscription) {
 const dnsP = require('dns').promises;
 const RELANCES_MAX_JOUR = Math.max(5, Number(process.env.RELANCES_MAX_JOUR || 120));
 const RELANCE_FROM_EMAIL = String(process.env.RELANCE_FROM_EMAIL || '').trim(); // ex. gabriel@relances.seecret.fr
+// Adresse de réponse reçue par Resend (réception) : chaque réponse est lue par le
+// CRM (série arrêtée, tâche « a répondu ») puis transférée à CONTACT_EMAIL.
+const RELANCE_REPLY_TO = String(process.env.RELANCE_REPLY_TO || '').trim();
 function heureParis() {
   const p = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const v = {}; p.forEach((x) => { v[x.type] = x.value; });
@@ -9214,6 +9224,11 @@ function verifierSeuils(db) {
   if (e.pause) return;
   if (s.plaintes && s.tauxPlainte > 0.001) e.pause = { le: nowISO(), raison: 'Plainte pour spam (' + s.plaintes + ' sur ' + s.envoyes + ' envois) : relisez le message et le public avant de reprendre.' };
   else if (s.envoyes >= 20 && s.tauxRebond > 0.04) e.pause = { le: nowISO(), raison: 'Trop d’adresses en erreur (' + Math.round(s.tauxRebond * 100) + ' %) : la liste doit être nettoyée avant de reprendre.' };
+  // Une pause automatique apparaît dans « À faire » : elle ne passe jamais inaperçue.
+  if (e.pause) {
+    db.tasks = Array.isArray(db.tasks) ? db.tasks : [];
+    db.tasks.push({ id: uid('t'), type: 'demande', sousType: 'relances_pause', titre: 'Relances email en pause : ' + e.pause.raison, statut: 'en_attente', cree: nowISO(), traiteeAt: null });
+  }
 }
 const CACHE_MX = new Map();
 async function domaineRecoitEmails(email) {
@@ -9234,7 +9249,9 @@ async function envoyerUneRelance() {
   ENVOI_EN_COURS = true;
   try {
     const db = readDb(); const e = etatEnvoi(db);
-    const item = (db.fileRelances || []).find((x) => x.statut === 'attente');
+    // Premier élément envoyable : un élément reporté (même personne déjà relancée
+    // aujourd'hui, WhatsApp tout récent) ne bloque plus toute la file.
+    const item = (db.fileRelances || []).find((x) => x.statut === 'attente' && !(x.pasAvant && Date.parse(x.pasAvant) > Date.now()));
     if (!item || e.pause || !dansFenetreEnvoi() || Date.now() < (e.prochain || 0)) return;
     const jour = heureParis().jour;
     if ((e.parJour[jour] || 0) >= quotaDuJour(e)) return;
@@ -9242,13 +9259,19 @@ async function envoyerUneRelance() {
     const annule = (raison) => { item.statut = 'annule'; item.raison = raison; writeDb(db); };
     if (!l || l.desinscritLe || l.emailInvalide || l.archive) return annule(!l ? 'contact introuvable' : l.desinscritLe ? 'désinscrit' : l.emailInvalide ? 'adresse invalide' : 'archivé');
     // Une seule relance par personne et par jour, toutes séries confondues.
-    if ((db.fileRelances || []).some((x) => x.leadId === l.id && x.envoyeLe && x.envoyeLe.slice(0, 10) === new Date().toISOString().slice(0, 10) && x !== item)) { item.reporte = (item.reporte || 0) + 1; writeDb(db); return; }
+    const demain = () => { const t = new Date(Date.now() + 864e5); t.setUTCHours(8, 0, 0, 0); return t.toISOString(); };
+    if ((db.fileRelances || []).some((x) => x.leadId === l.id && x.envoyeLe && x.envoyeLe.slice(0, 10) === new Date().toISOString().slice(0, 10) && x !== item)) { item.reporte = (item.reporte || 0) + 1; item.pasAvant = demain(); writeDb(db); return; }
+    // Un WhatsApp envoyé depuis le CRM il y a moins de 48 h : l'email attend (jamais deux canaux d'affilée).
+    const dernierWa = (l.whatsapp || []).filter((w) => w.sens === 'envoye').map((w) => w.date).sort().pop();
+    if (dernierWa && Date.now() - Date.parse(dernierWa) < 48 * 3600 * 1000) { item.reporte = (item.reporte || 0) + 1; item.pasAvant = new Date(Date.parse(dernierWa) + 48 * 3600 * 1000).toISOString(); writeDb(db); return; }
+    // La personne a répondu depuis la mise en file : on n'envoie pas.
+    if (item.cree && ((l.derniereReponse || '') > item.cree || (item.segment !== 'candidats' && dernierEchange(db, l) > item.cree))) return annule('a répondu entre-temps');
     if (!(await domaineRecoitEmails(l.email))) { l.emailInvalide = { le: nowISO(), raison: 'domaine sans messagerie' }; return annule('domaine sans messagerie'); }
     const origine = SITE_OFFICIEL; const desinscription = origine + '/desinscription/' + jetonDesinscription(l);
     try {
       const r = await mailer.sendMail({
         from: '"' + String(item.par || 'Seecret').replace(/"/g, '') + ' · Seecret" <' + FROM_EMAIL + '>', expediteur: RELANCE_FROM_EMAIL || undefined,
-        to: l.email, replyTo: CONTACT_EMAIL, subject: remplirRelance(item.sujet, db, l, origine, item.segment),
+        to: l.email, replyTo: RELANCE_REPLY_TO || CONTACT_EMAIL, subject: remplirRelance(item.sujet, db, l, origine, item.segment),
         html: emailRelanceHtml(remplirRelance(item.texte, db, l, origine, item.segment), desinscription),
         headers: { 'List-Unsubscribe': '<' + desinscription + '>, <mailto:' + CONTACT_EMAIL + '?subject=D%C3%A9sinscription>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
         tags: [{ name: 'campagne', value: item.campagneId }]
@@ -9282,9 +9305,54 @@ function signatureSvixValide(req) {
   const attendu = crypto.createHmac('sha256', cle).update(id + '.' + ts + '.' + req.corpsBrut).digest('base64');
   return sigs.split(' ').some((s) => { const v = s.split(',')[1] || ''; return v.length === attendu.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(attendu)); });
 }
+// Réponse reçue (Resend réception) : on lit le message, on le rattache au
+// contact, on arrête ses relances (email et WhatsApp), on crée une tâche, puis on
+// le transfère à l'agence avec ses pièces jointes.
+async function traiterReponseRecue(data) {
+  const id = String(data.email_id || ''); const de = String(data.from || '').toLowerCase().replace(/^.*<|>.*$/g, '').trim();
+  let corps = { text: '', html: '' }; let pj = [];
+  try {
+    const r = await fetch('https://api.resend.com/emails/receiving/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + RESEND_API_KEY } });
+    if (r.ok) corps = await r.json();
+  } catch (e) { /* corps indisponible : on transfère quand même l'avis */ }
+  try {
+    const r = await fetch('https://api.resend.com/emails/receiving/' + encodeURIComponent(id) + '/attachments', { headers: { Authorization: 'Bearer ' + RESEND_API_KEY } });
+    if (r.ok) { const j = await r.json(); pj = (j.data || j.attachments || []).filter((a) => a && a.download_url).slice(0, 10).map((a) => ({ filename: a.filename || 'piece-jointe', path: a.download_url })); }
+  } catch (e) { /* pièces jointes indisponibles */ }
+  const texte = String(corps.text || texteDepuisHtml(corps.html || '') || '').trim();
+  const extrait = texte.split(/\n(?:Le .{5,80} a écrit|On .{5,80} wrote|-----|De :|From:)/)[0].replace(/\s+/g, ' ').trim().slice(0, 400);
+  const db = readDb();
+  db.reponsesRecues = Array.isArray(db.reponsesRecues) ? db.reponsesRecues : [];
+  if (id && db.reponsesRecues.indexOf(id) > -1) return;
+  if (id) { db.reponsesRecues.push(id); if (db.reponsesRecues.length > 2000) db.reponsesRecues = db.reponsesRecues.slice(-2000); writeDb(db); }
+  const l = de ? db.leads.find((x) => String(x.email || '').toLowerCase() === de && !x.fusionneDans) : null;
+  if (l) {
+    l.derniereReponse = nowISO();
+    l.whatsapp = l.whatsapp || [];
+    if (l.cadence) { l.cadence.repondu = true; l.cadence.prochaine = null; }
+    logActivite(db, { leadId: l.id, type: 'reponse_email', auteur: nomComplet(l) || de, detail: extrait ? [extrait.slice(0, 200)] : null });
+    (db.fileRelances || []).forEach((x) => { if (x.leadId === l.id && x.statut === 'attente') { x.statut = 'annule'; x.raison = 'a répondu'; } });
+    db.tasks = Array.isArray(db.tasks) ? db.tasks : [];
+    db.tasks.push({ id: uid('t'), type: 'demande', sousType: 'reponse_email', titre: (nomComplet(l) || de) + ' a répondu par email' + (pj.length ? ' (' + pj.length + ' pièce' + (pj.length > 1 ? 's' : '') + ' jointe' + (pj.length > 1 ? 's' : '') + ')' : '') + (extrait ? ' : « ' + extrait.slice(0, 140) + ' »' : ''), leadId: l.id, email: l.email || '', nom: nomComplet(l), statut: 'en_attente', cree: nowISO(), traiteeAt: null });
+    writeDb(db);
+  }
+  if (mailer) {
+    await mailer.sendMail({
+      from: '"Seecret · réponses" <' + FROM_EMAIL + '>', to: CONTACT_EMAIL, replyTo: de || undefined,
+      subject: 'Réponse de ' + (l ? (nomComplet(l) || de) : de || 'un contact') + ' : ' + String(data.subject || '').slice(0, 140),
+      html: (l ? '<p style="font-size:13px;color:#6f665c">Notée dans le CRM sur la fiche de ' + escHtml(nomComplet(l) || de) + ' ; ses relances sont arrêtées.</p>' : '<p style="font-size:13px;color:#6f665c">Expéditeur inconnu du CRM.</p>') + (corps.html || ('<pre style="white-space:pre-wrap;font-family:inherit">' + escHtml(texte) + '</pre>')),
+      attachments: pj
+    }).catch((e) => console.error('[réponses] transfert :', e.message));
+  }
+}
 app.post('/api/webhooks/resend', (req, res) => {
   if (!signatureSvixValide(req)) return res.status(401).json({ error: 'signature invalide' });
   const ev = req.body || {}; const data = ev.data || {};
+  if (ev.type === 'email.received') {
+    res.json({ ok: true });
+    traiterReponseRecue(data).catch((e) => console.error('[réponses]', e.message));
+    return;
+  }
   const emails = [].concat(data.to || []).map((x) => String(x).toLowerCase());
   const db = readDb();
   const leads = db.leads.filter((l) => emails.indexOf(String(l.email || '').toLowerCase()) > -1);
@@ -9319,14 +9387,56 @@ async function controleDomaineEnvoi() {
 
 app.get('/api/relances', requireAdmin, async (req, res) => {
   const db = readDb();
-  const segments = Object.keys(SEGMENTS_RELANCE).map((k) => { const p = publicRelance(db, k); return { id: k, libelle: SEGMENTS_RELANCE[k], eligibles: p.eligibles, courrier: p.courrier, exclus: p.exclus, modeles: [1, 2, 3].map((e) => modeleRelance(k, e)) }; });
+  const segments = Object.keys(SEGMENTS_RELANCE).map((k) => { const p = publicRelance(db, k); return { id: k, libelle: SEGMENTS_RELANCE[k], eligibles: p.eligibles, courrier: p.courrier, exclus: p.exclus, modeles: (db.relancesAuto && db.relancesAuto[k] && db.relancesAuto[k].actif && db.relancesAuto[k].modeles) || [1, 2, 3].map((e) => modeleRelance(k, e)) }; });
   const e = etatEnvoi(db); const file = db.fileRelances || [];
   const parCamp = (id, st) => file.filter((x) => x.campagneId === id && x.statut === st).length;
   res.json({ ok: true, segments: segments,
-    envoi: { quota: quotaDuJour(e), envoyesAujourdhui: e.parJour[heureParis().jour] || 0, enAttente: file.filter((x) => x.statut === 'attente').length, prochain: e.prochain || 0, fenetreOuverte: dansFenetreEnvoi(), pause: e.pause || null, maxJour: RELANCES_MAX_JOUR, expediteur: RELANCE_FROM_EMAIL || RESEND_FROM_EMAIL, webhook: !!process.env.RESEND_WEBHOOK_SECRET },
+    envoi: { quota: quotaDuJour(e), envoyesAujourdhui: e.parJour[heureParis().jour] || 0, enAttente: file.filter((x) => x.statut === 'attente').length, prochain: e.prochain || 0, fenetreOuverte: dansFenetreEnvoi(), pause: e.pause || null, maxJour: RELANCES_MAX_JOUR, expediteur: RELANCE_FROM_EMAIL || RESEND_FROM_EMAIL, webhook: !!process.env.RESEND_WEBHOOK_SECRET, reponses: RELANCE_REPLY_TO || '' },
+    auto: db.relancesAuto || {},
     sante: santeRelances(db), domaine: await controleDomaineEnvoi().catch(() => null),
     campagnes: (db.campagnes || []).slice(-30).reverse().map((c) => ({ id: c.id, segment: c.segment, etape: c.etape, sujet: c.sujet, envoyeLe: c.envoyeLe, par: c.par, total: (c.leadIds || []).length, envoyes: parCamp(c.id, 'envoye'), attente: parCamp(c.id, 'attente'), annules: parCamp(c.id, 'annule') + parCamp(c.id, 'echec') })) });
 });
+// Pilote automatique : une fois les 3 messages d'un public validés par l'agence,
+// les personnes qui deviennent éligibles (étape 1, puis 2 et 3 aux bons délais)
+// sont mises en file d'elles-mêmes, avec toutes les protections de la file
+// (heures de bureau, plafond, désinscription, réponse = arrêt, pause automatique).
+app.post('/api/relances/auto', requireAdmin, (req, res) => {
+  const db = readDb(); const b = req.body || {};
+  const segment = SEGMENTS_RELANCE[b.segment] ? b.segment : '';
+  if (!segment) return res.status(400).json({ error: 'Public inconnu.' });
+  db.relancesAuto = db.relancesAuto && typeof db.relancesAuto === 'object' ? db.relancesAuto : {};
+  if (!b.actif) { if (db.relancesAuto[segment]) db.relancesAuto[segment].actif = false; writeDb(db); return res.json({ ok: true, auto: db.relancesAuto[segment] || null }); }
+  const modeles = (Array.isArray(b.modeles) ? b.modeles : []).slice(0, 3).map((m) => ({ sujet: String((m && m.sujet) || '').trim().slice(0, 160), texte: String((m && m.texte) || '').trim().slice(0, 6000) }));
+  if (modeles.length !== 3 || modeles.some((m) => !m.sujet || m.texte.length < 20)) return res.status(400).json({ error: 'Les trois messages (objet et texte) doivent être remplis.' });
+  db.relancesAuto[segment] = { actif: true, modeles: modeles, par: nomComplet(req.lead) || DEFAULT_AGENT_NOM, depuis: nowISO() };
+  writeDb(db);
+  relancesAutoTour();
+  res.json({ ok: true, auto: db.relancesAuto[segment] });
+});
+function relancesAutoTour() {
+  try {
+    const db = readDb(); const A = db.relancesAuto || {};
+    if (!Object.keys(A).some((k) => A[k] && A[k].actif) || etatEnvoi(db).pause) return;
+    db.fileRelances = Array.isArray(db.fileRelances) ? db.fileRelances : []; db.campagnes = Array.isArray(db.campagnes) ? db.campagnes : [];
+    const jour = heureParis().jour; let ajout = 0;
+    Object.keys(A).forEach((segment) => {
+      const cfg = A[segment]; if (!cfg || !cfg.actif || !SEGMENTS_RELANCE[segment]) return;
+      publicRelance(db, segment).eligibles.forEach((x) => {
+        const m = cfg.modeles[x.etape - 1]; if (!m) return;
+        const cid = 'auto-' + segment + '-' + x.etape + '-' + jour;
+        let camp = db.campagnes.find((c) => c.id === cid);
+        if (!camp) { camp = { id: cid, segment: segment, etape: x.etape, sujet: m.sujet, texte: m.texte, envoyeLe: nowISO(), par: 'Pilote automatique (' + cfg.par + ')', auto: true, leadIds: [], destinataires: [] }; db.campagnes.push(camp); }
+        camp.leadIds.push(x.leadId);
+        db.fileRelances.push({ id: uid('fr'), campagneId: cid, leadId: x.leadId, segment: segment, etape: x.etape, sujet: m.sujet, texte: m.texte, par: cfg.par, statut: 'attente', cree: nowISO(), auto: true });
+        ajout++;
+      });
+    });
+    if (db.fileRelances.length > 5000) db.fileRelances = db.fileRelances.slice(-5000);
+    if (ajout) { writeDb(db); console.log('[relances] pilote automatique : ' + ajout + ' email(s) mis en file'); }
+  } catch (e) { console.error('[relances] pilote automatique :', e.message); }
+}
+setInterval(relancesAutoTour, 30 * 60 * 1000);
+setTimeout(relancesAutoTour, 2 * 60 * 1000);
 app.post('/api/relances/pause', requireAdmin, (req, res) => {
   const db = readDb(); const e = etatEnvoi(db);
   e.pause = req.body && req.body.reprendre ? null : { le: nowISO(), raison: 'Mise en pause par ' + nomComplet(req.lead) + '.' };
