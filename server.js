@@ -4764,14 +4764,36 @@ const ADEME_URL = 'https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant
 // quel par le moteur quotidien (scannerDpeRecherchesActives, plus bas) :
 // même construction de requête, même appel ADEME, mêmes erreurs — on ne
 // veut pas que la recherche manuelle et le scan automatique divergent.
+// Commune exacte depuis un nom de ville (« Neuilly-sur-Seine » ne doit jamais
+// ramener Neuilly-sur-Marne ou Nogent-sur-Seine).
+async function communeDepuisNom(nom) {
+  try {
+    const r = await fetch('https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(nom) + '&fields=nom,code,codesPostaux&boost=population&limit=1', { signal: AbortSignal.timeout(10000) });
+    const l = (await r.json().catch(() => [])) || [];
+    return l[0] || null;
+  } catch (e) { return null; }
+}
 async function interrogerAdemeDpe(q) {
   const clauses = [];
-  const qParts = [];
-  if (q.adresse) qParts.push(q.adresse);
-  if (q.ville) qParts.push(q.ville);
-  if (q.codePostal) qParts.push(q.codePostal);
-  const qText = qParts.join(' ');
-  if (!qText) return { ok: false, statut: 400, error: 'Saisissez une ville, une adresse ou un code postal.' };
+  // Le secteur est un FILTRE strict (code postal ou commune exacte), jamais une
+  // recherche plein texte : le texte « Boulogne 92100 » ramenait aussi
+  // Boulogne-sur-Mer, Les Lucs-sur-Boulogne, etc.
+  let cp = String(q.codePostal || '').trim();
+  let ville = String(q.ville || '').trim();
+  const cpDansVille = /\b(\d{5})\b/.exec(ville);
+  if (cpDansVille) { if (!/^\d{5}$/.test(cp)) cp = cpDansVille[1]; ville = ville.replace(cpDansVille[0], '').replace(/\s+/g, ' ').trim(); }
+  let insee = '';
+  if (/^\d{5}$/.test(cp)) clauses.push('code_postal_ban:' + cp);
+  else if (ville) {
+    const c = await communeDepuisNom(ville);
+    if (!c) return { ok: false, statut: 404, error: 'Commune introuvable : « ' + ville + ' ». Indiquez le code postal.' };
+    insee = c.code;
+    clauses.push('code_insee_ban:' + insee);
+  }
+  // « 12 rue Oberkampf 75011 Paris » saisi dans le champ ville : la rue sert de recherche, dans ce code postal.
+  let qText = String(q.adresse || '').trim();
+  if (!qText && cpDansVille && /\d|\b(rue|avenue|av|boulevard|bd|place|quai|impasse|all[ée]e|chemin|square|villa|cit[ée])\b/i.test(ville)) qText = ville.replace(/\bparis\b/i, '').trim();
+  if (!clauses.length && !qText) return { ok: false, statut: 400, error: 'Saisissez une ville, une adresse ou un code postal.' };
 
   const classes = (q.classes || []).map((c) => String(c).toUpperCase().trim()).filter((c) => /^[A-G]$/.test(c));
   if (classes.length === 1) clauses.push('etiquette_dpe:' + classes[0]);
@@ -4782,7 +4804,7 @@ async function interrogerAdemeDpe(q) {
 
   const params = new URLSearchParams();
   params.set('size', String(Math.min(100, Math.max(10, Number(q.limit) || 50))));
-  params.set('q', qText);
+  if (qText) params.set('q', qText);
   if (clauses.length) params.set('qs', clauses.join(' AND '));
   const sortMap = {
     recent: '-date_reception_dpe', ancien: 'date_reception_dpe',
@@ -4798,7 +4820,9 @@ async function interrogerAdemeDpe(q) {
       const hint = (data.meta && data.meta.hints) ? ' ' + data.meta.hints.join(' ') : '';
       return { ok: false, statut: 502, error: (data.detail || ('Erreur ADEME ' + r.status)) + hint };
     }
-    return { ok: true, total: data.total || 0, results: data.results || [] };
+    // Filet de sécurité : rien hors du secteur demandé.
+    const results = (data.results || []).filter((x) => (/^\d{5}$/.test(cp) ? String(x.code_postal_ban || '') === cp : true) && (insee ? String(x.code_insee_ban || '') === insee : true));
+    return { ok: true, total: data.total || 0, results: results };
   } catch (e) {
     return { ok: false, statut: 502, error: 'API ADEME injoignable.' };
   }
