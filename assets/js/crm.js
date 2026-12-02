@@ -1760,7 +1760,8 @@
       // Le pipeline et « Leads › À prospecter » montraient les mêmes personnes
       // avec deux listes différentes (439 contre 441) : un seul écran désormais.
       pipeline: () => { state.filtres.leadType = 'prospecter'; setTimeout(() => { location.replace('#/clients'); }, 0); return ''; },
-      notifications: viewNotifications,
+      notifications: viewAFaire,
+      'a-faire': viewAFaire,
       client: viewClient,
       biens: viewBiens,
       bien: viewBien,
@@ -1783,8 +1784,8 @@
       'biens-club': viewBiensClub,
       visites: viewVisites,
       offres: viewOffres,
-      verifications: viewVerifications,
-      taches: viewTaches,
+      verifications: viewAFaire,
+      taches: viewAFaire,
       messages: viewMessages,
       gazette: viewGazette,
       reglages: viewReglages,
@@ -1852,14 +1853,12 @@
     return [
       { id: 'jour', label: 'Aujourd’hui', icon: 'home', items: [
         { route: 'tableau', icon: 'home', label: 'Tableau de bord', aussi: ['pipeline'] },
-        { route: 'notifications', icon: 'inbox', label: 'À prévenir', badge: notifications().length },
-        { route: 'taches', icon: 'check', label: 'Tâches', badge: tachesOuvertes().length },
-        { route: 'verifications', icon: 'check', label: 'Vérifications', badge: verifEnAttente() }
+        { route: 'notifications', icon: 'inbox', label: 'À faire', badge: notifications().length + verifEnAttente(), aussi: ['taches', 'verifications', 'a-faire'] }
       ] },
       { id: 'acquereurs', label: 'Acquéreurs', icon: 'users', items: [
         { route: 'clients', icon: 'users', label: 'Leads et clients', aussi: ['client', 'import'], sauf: () => state.filtres.leadType === 'prospecter', clic: 'aller-leads' },
         { route: 'recherches', icon: 'search', label: 'Recherches', aussi: ['recherche'] },
-        { route: 'rapprochements', icon: 'tag', label: 'Rapprochements' }
+        { route: 'rapprochements', icon: 'tag', label: 'Biens qui collent', badge: (state.radarUne && state.radarUne.semaine) || 0 }
       ] },
       { id: 'prospection', label: 'Prospection', icon: 'search', items: [
         { route: 'radar', icon: 'search', label: 'Trouver un bien', badge: badgeRadar(), aussi: ['radar-fiche', 'sci'] },
@@ -1978,7 +1977,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À prévenir', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Immo Data Robot', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Portefeuille foncier', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Rapprochements', tracking: 'Tracking', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'Vérifications', taches: 'Tâches', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À faire', 'a-faire': 'À faire', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Ancien radar (archive)', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Sociétés foncières', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Biens qui collent', tracking: 'Suivi des relances', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'À faire', taches: 'À faire', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -4903,21 +4902,34 @@
     const tousBiens = (state.biensServeur || []).concat(state.biens);
     const recherches = (state.recherchesServeur || []).concat(state.recherches);
     const matches = [];
+    // Une seule ligne par couple bien × client (un client avec deux recherches
+    // apparaissait deux fois).
+    const vus = new Set();
     recherches.forEach((r) => {
       const c = client(r.clientId);
-      if (!c || c.type === 'vendeur') return;
+      if (!c || c.type === 'vendeur' || r.archive || r.statut === 'suspendue') return;
       tousBiens.filter((b) => b.statut !== 'vendu' && b.statut !== 'brouillon').forEach((b) => {
+        const k = (b.serverId || b.id) + '|' + c.id;
+        if (vus.has(k)) return;
         if (correspond(b, c)) {
           const score = scoreBien(b, c);
-          if (score >= 40) matches.push({ bien: b, client: c, score: score });
+          if (score >= 40) { vus.add(k); matches.push({ bien: b, client: c, score: score }); }
         }
       });
     });
+    const onglet = state.filtres.collentOnglet === 'dpe' ? 'dpe' : 'club';
     matches.sort((a, b) => b.score - a.score);
     const fort = matches.filter((m) => m.score >= 70).length;
-    return head('Intelligence', 'Rapprochements',
-      matches.length + ' correspondance(s) · ' + fort + ' forte(s) (≥ 70 %).',
-      '<a class="se-btn ghost sm" href="#/recherches">Recherche manuelle</a>') +
+    const U = state.radarUne || {};
+    const onglets = '<div class="se-tabs" style="margin-bottom:14px">' +
+      '<a href="#" data-act="filtre" data-id="collentOnglet:club" class="' + (onglet === 'club' ? 'active' : '') + '">Biens du club <span>' + matches.length + '</span></a>' +
+      '<a href="#" data-act="filtre" data-id="collentOnglet:dpe" class="' + (onglet === 'dpe' ? 'active' : '') + '">Biens repérés (DPE) <span>' + (U.semaine != null ? U.semaine : '…') + '</span></a>' +
+    '</div>';
+    const tete = head('Acquéreurs', 'Biens qui collent',
+      'Les biens qui correspondent à une recherche active, du plus sûr au moins sûr. Une proposition faite ici est notée sur la fiche du client et sur le bien.',
+      '<a class="se-btn ghost sm" href="#/recherches">Voir les recherches</a>') + onglets;
+    if (onglet === 'dpe') return tete + vueCollentDpe();
+    return tete + '<p class="se-hint" style="margin:-4px 0 12px">' + matches.length + ' correspondance(s) · ' + fort + ' forte(s) (≥ 70 %).</p>' +
       (matches.length ? '<div class="se-grid" style="gap:14px">' + matches.slice(0, 40).map((m) => {
         const c = m.client, b = m.bien;
         const tel = (c.tel || '').replace(/[^0-9]/g, '');
@@ -4940,6 +4952,33 @@
           '</div>' +
         '</div>';
       }).join('') + '</div>' : '<div class="se-card se-empty"><div class="se-empty-title">Aucun rapprochement</div><p>Les correspondances apparaîtront dès qu\'un client et un bien matchent.</p></div>');
+  }
+
+  // Biens repérés par le radar (DPE) qui intéressent au moins un client, ce mois-ci.
+  function vueCollentDpe() {
+    const C = state.collentDpe;
+    if (!C || Date.now() - (C.at || 0) > 10 * 60 * 1000) {
+      if (!state.collentDpeEnCours) {
+        state.collentDpeEnCours = true;
+        fetch('/api/radar/liste?client=1&periode=mois&tri=clients', { credentials: 'same-origin' }).then((x) => x.json()).then((j) => {
+          state.collentDpe = { at: Date.now(), lignes: (j && (j.fiches || j.liste || j.lignes)) || [], total: j && (j.total != null ? j.total : null), erreur: j && j.error };
+        }).catch(() => { state.collentDpe = { at: Date.now(), lignes: [], erreur: 'Radar indisponible' }; }).finally(() => { state.collentDpeEnCours = false; render(); });
+      }
+      if (!C) return '<div class="se-card"><p class="se-hint">Chargement des biens repérés…</p></div>';
+    }
+    if (C.erreur) return '<div class="se-card"><p class="se-hint">' + esc(C.erreur) + '</p></div>';
+    if (!C.lignes.length) return '<div class="se-card se-empty"><div class="se-empty-title">Aucun bien repéré ce mois-ci pour vos clients</div><p>Dès qu’un DPE correspond à la recherche d’un membre ou d’un lead, il apparaît ici.</p></div>';
+    return '<div class="se-grid" style="gap:14px">' + C.lignes.slice(0, 40).map((g) => {
+      const a = g.acquereurs || {}; const ch = g.chances || {};
+      return '<a class="se-card" href="#/radar-fiche/' + esc(g.id) + '" style="text-decoration:none;color:inherit;display:block">' +
+        '<div class="se-row" style="justify-content:space-between;align-items:center">' +
+          '<span class="kicker" style="color:var(--color-taupe);margin:0">' + esc((g.type || 'Logement') + (g.surface ? ' · ' + g.surface + ' m²' : '') + (g.dpe ? ' · DPE ' + g.dpe : '')) + '</span>' +
+          (ch.score != null ? scoreTag(ch.score) : '') +
+        '</div>' +
+        '<div style="margin-top:8px;font-weight:500">' + esc(g.adresse || 'Adresse inconnue') + '</div>' +
+        '<div class="se-hint" style="margin-top:4px">' + (a.club ? a.club + ' membre(s) du club' : '') + (a.club && a.leads ? ' · ' : '') + (a.leads ? a.leads + ' lead(s)' : '') + ' intéressé(s)' + (g.dpeDate ? ' · DPE du ' + dFR(g.dpeDate) : '') + '</div>' +
+      '</a>';
+    }).join('') + '</div>';
   }
 
   // Candidat (demande d'adhésion) ou membre : jamais un lead ajouté par l'agence
@@ -7118,6 +7157,31 @@
         '<div class="se-card"><h3>En cours (' + (ouvertes.length + verifOuvertes.length) + ')</h3>' + verifOuvertes.map(verifTaskRow).join('') + (ouvertes.length ? ouvertes.map(taskRow).join('') : '') + (!verifOuvertes.length && !ouvertes.length ? '<p class="se-muted" style="margin-top:8px">Tout est fait.</p>' : '') + '</div>' +
         '<div class="se-card"><h3>Terminées</h3>' + verifFinies.map(verifTaskRow).join('') + (finies.length ? finies.map(taskRow).join('') : '') + (!verifFinies.length && !finies.length ? '<p class="se-muted" style="margin-top:8px">—</p>' : '') + '</div>' +
       '</div>';
+  }
+
+  // « À faire » : À prévenir, Tâches et Vérifications sur un seul écran, avec
+  // des onglets. Les pages gardent leurs boutons ; seul leur titre est remplacé.
+  function sansTete(html) {
+    const debut = html.indexOf('<div class="se-view-head">');
+    if (debut !== 0) return html;
+    let i = 0, prof = 0, fin = -1;
+    const re = /<\/?div\b[^>]*>/g; let m;
+    while ((m = re.exec(html))) { if (m[0][1] === '/') prof--; else prof++; if (prof === 0) { fin = m.index + m[0].length; break; } i++; }
+    if (fin < 0) return html;
+    const tete = html.slice(0, fin);
+    const act = /<div class="se-actions">([\s\S]*)<\/div><\/div>$/.exec(tete);
+    return (act ? '<div class="se-row" style="justify-content:flex-end;gap:8px;margin-bottom:12px">' + act[1] + '</div>' : '') + html.slice(fin);
+  }
+  function viewAFaire(r) {
+    const nAtraiter = notifications().length;
+    const nTaches = tachesOuvertes().length;
+    const nVerif = verifEnAttente();
+    const o = r.name === 'taches' ? 'taches' : r.name === 'verifications' ? 'verifications' : 'notifications';
+    const ong = (route, label, n) => '<a href="#/' + route + '" class="' + (o === route ? 'active' : '') + '">' + label + (n ? ' <span>' + n + '</span>' : '') + '</a>';
+    const corps = o === 'taches' ? viewTaches() : o === 'verifications' ? viewVerifications() : viewNotifications();
+    return head('Aujourd’hui', 'À faire', 'Tout ce qui attend une action de votre part. Une action faite ailleurs dans le CRM (message envoyé, pièce validée, tâche cochée) retire la ligne d’ici toute seule.') +
+      '<div class="se-tabs" style="margin-bottom:14px">' + ong('notifications', 'À traiter maintenant', nAtraiter) + ong('taches', 'Tâches', nTaches) + ong('verifications', 'Dossiers à vérifier', nVerif) + '</div>' +
+      sansTete(corps);
   }
 
   function viewVerifications() {
@@ -9665,6 +9729,12 @@
       const b = ((state.biensServeur || []).concat(state.biens)).find((x) => (x.serverId || x.id) === parts[0]);
       const c = state.clients.find((x) => (x.serverId || x.id) === parts[1]);
       if (b && b.serverId && c) envoyerRetours(b.serverId, 'POST', '/api/biens/' + encodeURIComponent(b.serverId) + '/propositions', { leadId: c.serverId || '', clientCrm: c.serverId ? '' : c.id, nom: nomClient(c), canal: /wa\.me/.test(a.getAttribute('href') || '') ? 'whatsapp' : 'email' });
+      // Même proposition visible dans le fil WhatsApp du client (rien à noter deux fois).
+      if (c && /wa\.me/.test(a.getAttribute('href') || '')) {
+        const m = /[?&]text=([^&]*)/.exec(a.getAttribute('href') || '');
+        c.whatsapp = fusionWhatsapp(c.whatsapp, [{ date: new Date().toISOString(), sens: 'envoye', texte: m ? decodeURIComponent(m[1]).slice(0, 2000) : 'Proposition : ' + ((b && b.titre) || 'un bien') }]);
+        waEnregistrer(c);
+      }
     }
   }, true);
   document.addEventListener('change', (e) => {
