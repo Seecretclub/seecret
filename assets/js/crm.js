@@ -1742,7 +1742,9 @@
       import: viewImport,
       // L'ancien onglet Réseau vit maintenant dans Leads › À prospecter.
       reseau: () => { state.filtres.leadType = 'prospecter'; setTimeout(() => { location.replace('#/clients'); }, 0); return ''; },
-      pipeline: viewPipeline,
+      // Le pipeline et « Leads › À prospecter » montraient les mêmes personnes
+      // avec deux listes différentes (439 contre 441) : un seul écran désormais.
+      pipeline: () => { state.filtres.leadType = 'prospecter'; setTimeout(() => { location.replace('#/clients'); }, 0); return ''; },
       notifications: viewNotifications,
       client: viewClient,
       biens: viewBiens,
@@ -1847,8 +1849,8 @@
   function tabbarMobile(r) {
     return '<nav class="se-tabbar">' +
       tab('tableau', r.name, 'home', 'Accueil') +
-      tab('clients', r.name, 'users', 'Leads') +
-      tab('pipeline', r.name, 'chat', 'Pipeline') +
+      '<a href="#/clients" data-act="aller-leads" class="se-tab ' + (r.name === 'clients' && state.filtres.leadType !== 'prospecter' ? 'active' : '') + '">' + ICONS.users + '<span>Leads</span></a>' +
+      '<a href="#/pipeline" class="se-tab ' + (r.name === 'clients' && state.filtres.leadType === 'prospecter' ? 'active' : '') + '">' + ICONS.chat + '<span>Prospects</span></a>' +
       tab('biens', r.name, 'building', 'Biens') +
       '<a href="#" class="se-tab" data-act="more">' + ICONS.grid + '<span>Plus</span></a>' +
     '</nav>';
@@ -4954,6 +4956,13 @@
         priorite: 'haute', type: 'documents'
       });
     });
+    // Relances WhatsApp arrivées à échéance (J+15, J+45) : elles sortent seules
+    // de la liste dès que le message est envoyé depuis le panneau WhatsApp, ou
+    // qu'une réponse est notée (rien à faire en double).
+    state.clients.filter((c) => cadenceDue(c) && ['ecarte', 'hors_cible', 'converti'].indexOf(c.pipeline) === -1).forEach((c) => {
+      out.push({ id: 'relance-wa-' + c.id + '-' + (c.cadence ? c.cadence.etape : 0), clientId: c.id, sujet: cadenceLabel(c) || 'Relance WhatsApp due',
+        actionAuto: 'Relance programmée', actionHumaine: 'Envoyer la relance WhatsApp', date: c.cadence.prochaine, priorite: 'haute', type: 'whatsapp' });
+    });
     return out.filter((n) => traitees.indexOf(n.id) === -1);
   }
 
@@ -4962,6 +4971,7 @@
   // automatiquement : seul un clic humain sur WhatsApp ou Copier agit.
   function prevenirMessage(n, c) {
     const prenom = c ? (c.prenom || '') : '';
+    if (n.type === 'whatsapp' && c) return cadenceMessage(c);
     if (n.type === 'relance') return 'Bonjour ' + prenom + ', je reviens vers vous au sujet de « ' + n.sujet + ' ». Où en êtes-vous ?\n\nBien cordialement,\nGabriel Taieb\nSeecret';
     if (n.type === 'demande') return 'Bonjour ' + prenom + ', nous avons bien reçu votre demande et revenons vers vous très rapidement.\n\nBien cordialement,\nGabriel Taieb\nSeecret';
     if (n.type === 'adhesion') return 'Bonjour ' + prenom + ', votre adhésion à Seecret est actuellement suspendue. Je reste à votre disposition si vous souhaitez en discuter.\n\nBien cordialement,\nGabriel Taieb\nSeecret';
@@ -4988,7 +4998,7 @@
         '<div class="se-notif-actions">' +
           (n.lien ? '<a class="se-btn soft sm" href="' + n.lien + '">' + esc(n.lienTexte || 'Ouvrir') + '</a>' : '') +
           (c ? '<button class="se-btn ghost sm" data-act="copier-contact" data-value="' + esc(msg) + '">Copier le message</button>' : '') +
-          (wa ? '<a class="se-btn ghost sm" href="' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : '') +
+          (wa ? '<button class="se-btn ghost sm" data-act="whatsapp-preview" data-id="' + c.id + '">WhatsApp</button>' : '') +
           (c ? '<a class="se-btn ghost sm" href="#/client/' + c.id + '">Fiche</a>' : '') +
           '<button class="se-btn sm" data-act="notification-traiter" data-id="' + n.id + '">' + ICONS.check + ' Fait</button>' +
         '</div>' +
@@ -5069,7 +5079,8 @@
   // automatiquement : seul un clic humain sur « Envoyer par WhatsApp » ouvre wa.me.
   function reseauMessage(c) {
     const prenomCivil = (c.civilite === 'Mme' ? 'Madame' : c.civilite === 'M.' ? 'Monsieur' : '') ;
-    const nom = (prenomCivil ? prenomCivil + ' ' : '') + (c.nom || c.prenom || '');
+    // « Bonjour Monsieur Mercier » ou « Bonjour Antoine » ; jamais « Bonjour Mercier ».
+    const nom = prenomCivil ? prenomCivil + ' ' + (c.nom || c.prenom || '') : (c.prenom || c.nom || '');
     if (c.pipeline === 'contacte' || c.pipeline === 'a_relancer') {
       return 'Bonjour ' + (c.prenom || '') + ', je reviens vers vous au sujet de votre projet' +
         (c.adresseBien ? ' concernant ' + c.adresseBien : '') +
@@ -5174,6 +5185,10 @@
           '<p class="se-reseau-msg">' + esc(msg.replace(/\n+/g, ' ')) + '</p>' +
         '</div>' +
         '<div class="se-reseau-actions">' +
+          '<label class="se-sr" for="etape-' + c.id + '">Étape</label>' +
+          '<select class="se-select sm" id="etape-' + c.id + '" data-act="pipeline-deplacer" data-id="' + c.id + '" title="Changer l’étape">' +
+            PIPELINE_COLS.map(([k, l]) => '<option value="' + k + '"' + ((c.pipeline || 'a_contacter') === k ? ' selected' : '') + '>' + l + '</option>').join('') +
+          '</select>' +
           (tel
             ? '<button class="se-btn sm" data-act="reseau-envoyer" data-id="' + c.id + '">' + ICONS.chat + ' ' + ((c.whatsapp || []).length ? 'Conversation WhatsApp' : 'Envoyer par WhatsApp') + '</button>'
             : '<span class="se-hint">Numéro indisponible</span>') +
@@ -5181,7 +5196,7 @@
       '</div>';
     };
 
-    return (dansLeads ? '<div class="se-note" style="margin-bottom:14px"><b>À prospecter</b> : les propriétaires que vous démarchez (Radar, Immo Data Robot, fichier importé…), du premier message jusqu’à la conversion. Chaque colonne est une étape ; le message WhatsApp est prêt et la relance se programme toute seule (J+15, J+45). Un lead « Converti » devient un lead normal : on crée son produit, puis ses recherches et son suivi.</div>' : head('Prospection', 'À prospecter', tous.length + ' lead(s) · ' + parStatut(tab).length + ' dans cet onglet.', '')) +
+    return (dansLeads ? '<details class="se-note" style="margin-bottom:14px"><summary><b>À prospecter</b> : les propriétaires que vous démarchez, étape par étape.</summary><p style="margin:8px 0 0">Chaque onglet est une étape. Changez l’étape d’un propriétaire sur sa ligne. Le message WhatsApp est prêt ; l’envoi est noté et la relance se programme seule (J+15, J+45), puis apparaît dans « À prévenir » le jour venu. Un propriétaire « Converti » devient un lead normal.</p></details>' : head('Prospection', 'À prospecter', tous.length + ' lead(s) · ' + parStatut(tab).length + ' dans cet onglet.', '')) +
       (nbDues
         ? '<div class="se-row" style="margin-bottom:10px">' +
             '<a href="#" data-act="filtre" data-id="reseauCadenceDue:' + (dueSeulement ? '' : '1') + '" class="se-btn sm' + (dueSeulement ? '' : ' ghost') + '" style="border-color:var(--color-alert);color:' + (dueSeulement ? '#fff' : 'var(--color-alert)') + ';background:' + (dueSeulement ? 'var(--color-alert)' : 'transparent') + '">' +
@@ -5997,7 +6012,7 @@
     }
     if (leadType === 'prospecter') {
       return head('Prospection', 'Leads', 'Propriétaires à démarcher, étape par étape.',
-        '<a class="se-btn ghost sm" href="#/import">Importer un fichier</a><a class="se-btn ghost sm" href="#/pipeline">Vue pipeline</a><button class="se-btn ghost sm" data-act="client-nouveau">' + ICONS.plus + ' Nouveau lead</button>') +
+        '<a class="se-btn ghost sm" href="#/import">Importer un fichier</a><button class="se-btn ghost sm" data-act="client-nouveau">' + ICONS.plus + ' Nouveau lead</button>') +
         ongletsLeads + viewReseau(true);
     }
 
@@ -8046,6 +8061,7 @@
       modal = null; modalLarge = false; state.__previewMsg = undefined; render();
     },
     'match-fait': (el, id) => { state.matchsProposes = state.matchsProposes || {}; state.matchsProposes[id] = new Date().toISOString(); commit(); toast('Retiré des matchs à réaliser.', 'ok'); },
+    'aller-leads': () => { if (state.filtres.leadType === 'prospecter') state.filtres.leadType = ''; save(); if (location.hash !== '#/clients') location.hash = '#/clients'; else render(); },
     'filtre': (el) => {
       const [key, val] = el.getAttribute('data-id').split(':');
       state.filtres[key] = val;
@@ -8781,10 +8797,9 @@
     },
     'pipeline-deplacer': (el) => {
       const c = client(el.getAttribute('data-id'));
-      if (c) { c.pipeline = el.value; commit(); }
-      if (c && c.serverId) {
-        fetch('/api/leads/' + c.serverId, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ pipeline: el.value }) }).catch(() => {});
-      }
+      if (!c) return;
+      marquerPipeline(c, el.value);
+      toast(nomClient(c) + ' → ' + ((PIPELINE_COLS.find(([k]) => k === el.value) || [, el.value])[1]) + '.', 'ok');
     },
     'proposition-deplacer': (el) => {
       const b = bien(el.getAttribute('data-id'));
@@ -9577,6 +9592,8 @@
     // data-act trouvé hors de la zone "data-stop" qui contient le clic.
     const zoneProtegee = e.target.closest('[data-stop]');
     if (zoneProtegee && !zoneProtegee.contains(el)) return;
+    // Une liste déroulante agit sur « change » (sa nouvelle valeur), pas au clic.
+    if (el.tagName === 'SELECT') return;
     const fn = actions[el.getAttribute('data-act')];
     if (!fn) return;
     e.preventDefault();
@@ -9702,6 +9719,10 @@
       const ann = e.target.form.querySelector('[data-si-annulation]'); if (ann) ann.hidden = ['sous-offre', 'sous-compromis', 'vendu'].indexOf(e.target.value) > -1;
       const bloc = e.target.form.querySelector('[data-si-vendu]');
       if (bloc) bloc.hidden = e.target.value !== 'vendu';
+    }
+    if (e.target.tagName === 'SELECT' && /^(pipeline-deplacer|proposition-deplacer)$/.test(e.target.getAttribute('data-act') || '')) {
+      actions[e.target.getAttribute('data-act')](e.target, e.target.getAttribute('data-id'), e);
+      return;
     }
     if (e.target.matches('[data-act="client-reattribuer"]')) {
       const select = e.target;
