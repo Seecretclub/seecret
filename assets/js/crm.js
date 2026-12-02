@@ -926,7 +926,17 @@
     return b;
   }
 
-  function robotBiens() {
+  // Calculs lourds du Radar mémorisés le temps d'un affichage : la page les
+  // demandait des dizaines de fois par affichage et figeait le navigateur.
+  let EN_RENDU = false;
+  let CACHE_RENDU = {};
+  function memoRendu(cle, fn) {
+    if (!EN_RENDU) return fn();
+    if (!(cle in CACHE_RENDU)) CACHE_RENDU[cle] = fn();
+    return CACHE_RENDU[cle];
+  }
+  function robotBiens() { return memoRendu('robotBiens', robotBiensCalcul); }
+  function robotBiensCalcul() {
     (state.robotBiens || []).forEach(normalizeRobotBien);
     (state.dpeAuto || []).forEach(normalizeRobotBien);
     // state.dpeAuto (détections automatiques, voir syncServeur) est fusionné
@@ -1291,18 +1301,19 @@
     return { label: 'Faible', cls: 'muted' };
   }
 
-  function matchings() {
+  function matchings() { return memoRendu('matchings', matchingsCalcul); }
+  function matchingsCalcul() {
     const biens = robotBiens();
     const recherches = (state.recherchesServeur || []).concat(state.recherches);
     const out = [];
+    const anciens = new Map((state.matchings || []).map((m) => [m.key, m]));
+    const avecClient = recherches.map((rec) => ({ rec: rec, client: clientDeRecherche(rec) })).filter((x) => x.client);
     biens.forEach((rb) => {
-      recherches.forEach((rec) => {
-        const client = clientDeRecherche(rec);
-        if (!client) return;
+      avecClient.forEach(({ rec, client }) => {
         const s = scoreRobotBien(rb, rec);
         if (s.score < 40) return;
         const key = rb.id + ':' + rec.id;
-        const existing = (state.matchings || []).find((m) => m.key === key);
+        const existing = anciens.get(key);
         if (existing) {
           existing.score = s.score;
           existing.couverture = s.couverture;
@@ -1321,7 +1332,7 @@
     return out;
   }
 
-  function robotBien(id) { return robotBiens().find((b) => b.id === id) || null; }
+  function robotBien(id) { return memoRendu('robotBiensParId', () => new Map(robotBiens().map((b) => [b.id, b]))).get(id) || (EN_RENDU ? null : robotBiens().find((b) => b.id === id) || null); }
 
   // Pour qu'un agent ait toujours de la matière à démarcher : à partir des
   // critères d'une recherche active (secteur, type, surface, DPE), interroge
@@ -1619,6 +1630,10 @@
   }
 
   function render() {
+    EN_RENDU = true; CACHE_RENDU = {};
+    try { return renderInterne(); } finally { EN_RENDU = false; CACHE_RENDU = {}; }
+  }
+  function renderInterne() {
     const r = parseRoute();
     $$('.se-modal-back').forEach((m) => m.remove());
 
@@ -2447,7 +2462,9 @@
   function robotBiensFiltres() {
     const f = state.robotFiltres || {};
     const ms = matchings();
-    const nb = (id) => ms.filter((m) => m.bienId === id).length;
+    const parBien = new Map();
+    ms.forEach((m) => parBien.set(m.bienId, (parBien.get(m.bienId) || 0) + 1));
+    const nb = (id) => parBien.get(id) || 0;
     let biens = robotBiens().slice();
     if (state.robotPriorite) biens = biens.filter((b) => prioriteRobot(b).level === state.robotPriorite);
     if (f.type) biens = biens.filter((b) => b.type === f.type);
