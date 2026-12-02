@@ -1858,7 +1858,7 @@
       { id: 'acquereurs', label: 'Acquéreurs', icon: 'users', items: [
         { route: 'clients', icon: 'users', label: 'Leads et clients', aussi: ['client', 'import'], sauf: () => state.filtres.leadType === 'prospecter', clic: 'aller-leads' },
         { route: 'recherches', icon: 'search', label: 'Recherches', aussi: ['recherche'] },
-        { route: 'rapprochements', icon: 'tag', label: 'Biens qui collent', badge: (state.radarUne && state.radarUne.semaine) || 0 }
+        { route: 'rapprochements', icon: 'tag', label: 'Biens qui correspondent', badge: (state.radarUne && state.radarUne.semaine) || 0 }
       ] },
       { id: 'prospection', label: 'Prospection', icon: 'search', items: [
         { route: 'radar', icon: 'search', label: 'Trouver un bien', badge: badgeRadar(), aussi: ['radar-fiche', 'sci'] },
@@ -1977,7 +1977,7 @@
   }
 
   function titre(r) {
-    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À faire', 'a-faire': 'À faire', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Ancien radar (archive)', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Sociétés foncières', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Biens qui collent', tracking: 'Suivi des relances', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'À faire', taches: 'À faire', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
+    const map = { tableau: 'Tableau de bord', demandes: 'Candidatures', demande: 'Fiche demande', clients: 'Leads', import: 'Import clients', radar: 'Trouver un bien', 'radar-fiche': 'Fiche du bien', sci: 'SCI du secteur', reseau: 'Réseau', pipeline: 'Pipeline de relance', notifications: 'À faire', 'a-faire': 'À faire', client: 'Fiche lead', biens: 'Produits', bien: 'Fiche produit', recherches: 'Recherches', recherche: 'Recherche', robot: 'Ancien radar (archive)', 'robot-radar': 'Radar — Biens détectés', 'robot-opportunites': 'Opportunités Clients', 'robot-bien': 'Fiche bien Radar', 'robot-dpe': 'Recherche DPE', 'robot-proprietaires': 'Propriétaires', 'robot-proprietaire': 'Fiche propriétaire', 'portefeuille-foncier': 'Sociétés foncières', 'societe-fonciere': 'Fiche société', bodacc: 'Signaux BODACC', membres: 'Membres', 'biens-club': 'Biens du club', rapprochements: 'Biens qui correspondent', tracking: 'Suivi des relances', relances: 'Relances email', visites: 'Planning', offres: 'Offres', verifications: 'À faire', taches: 'À faire', messages: 'Messages', reglages: 'Réglages', agents: 'Agents' };
     return map[r.name] || 'CRM';
   }
 
@@ -4925,7 +4925,7 @@
       '<a href="#" data-act="filtre" data-id="collentOnglet:club" class="' + (onglet === 'club' ? 'active' : '') + '">Biens du club <span>' + matches.length + '</span></a>' +
       '<a href="#" data-act="filtre" data-id="collentOnglet:dpe" class="' + (onglet === 'dpe' ? 'active' : '') + '">Biens repérés (DPE) <span>' + (U.semaine != null ? U.semaine : '…') + '</span></a>' +
     '</div>';
-    const tete = head('Acquéreurs', 'Biens qui collent',
+    const tete = head('Acquéreurs', 'Biens qui correspondent',
       'Les biens qui correspondent à une recherche active, du plus sûr au moins sûr. Une proposition faite ici est notée sur la fiche du client et sur le bien.',
       '<a class="se-btn ghost sm" href="#/recherches">Voir les recherches</a>') + onglets;
     if (onglet === 'dpe') return tete + vueCollentDpe();
