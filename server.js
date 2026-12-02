@@ -7555,6 +7555,22 @@ setTimeout(() => {
 }, 3000);
 
 // Liste : période + filtres ; charge les DPE manquants en tâche de fond.
+// Le chiffre du jour seul (pastille du menu) : DPE d'hier et de la semaine qui
+// correspondent à un client. Gardé 10 minutes pour ne pas recalculer à chaque page.
+let RADAR_UNE = null;
+app.get('/api/radar/une', requireAdmin, (req, res) => {
+  if (!RS) return res.json({ ok: false });
+  if (RADAR_UNE && Date.now() - RADAR_UNE.at < 10 * 60 * 1000) return res.json(RADAR_UNE.v);
+  try {
+    const ctx = radarContexte(readDb());
+    const semaine = radarPeriode('semaine').de; const hier = radarPeriode('aujourdhui').de; const fin = radarPeriode('mois').a + 'z';
+    const avecClient = (g) => g.acquereurs.club + g.acquereurs.leads > 0;
+    const recents = RS.liste.all({ de: semaine, a: fin, q: '', t: '', smin: 0 }).map(rsLire).filter(Boolean).map((f) => radarCalcul(ctx, f, 1)).filter((g) => g.statut !== 'ecarte');
+    const v = { ok: true, jour: recents.filter((g) => String(g.dpeDate) >= hier && avecClient(g)).length, semaine: recents.filter(avecClient).length, semaineTotal: recents.length };
+    RADAR_UNE = { at: Date.now(), v: v };
+    res.json(v);
+  } catch (e) { res.json({ ok: false }); }
+});
 app.get('/api/radar/liste', requireAdmin, (req, res) => {
   if (!RS) return res.status(503).json({ error: 'Base du Radar indisponible sur ce serveur.' });
   const per = radarPeriode(String(req.query.periode || 'mois'));
