@@ -181,6 +181,19 @@
     choisir('non');
   }
 
+  /* ---------------- Avant-première : flou 3 s, puis tout devient net ---------------- */
+  var premiere = document.querySelector('.ac .mz');
+  var blocAvant = premiere && premiere.closest('section');
+  if (blocAvant) {
+    var netteté = function () { setTimeout(function () { blocAvant.classList.add('net-ok'); }, 3000); };
+    if ('IntersectionObserver' in window) {
+      var obsAvant = new IntersectionObserver(function (en) {
+        if (en.some(function (e) { return e.isIntersecting; })) { obsAvant.disconnect(); netteté(); }
+      }, { threshold: 0.35 });
+      obsAvant.observe(blocAvant);
+    } else blocAvant.classList.add('net-ok');
+  }
+
   /* ---------------- Conversation ---------------- */
   var bulles = {
     m1: document.querySelector('.ac [data-chat="m1"]'),

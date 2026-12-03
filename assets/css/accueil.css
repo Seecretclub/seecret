@@ -230,3 +230,8 @@ html{scroll-snap-type:none!important}
 .ac .defile .st{scroll-snap-align:none!important}
 /* Ordinateur : une étape = un écran, le texte arrive en fondu au premier plan */
 @media (min-width:821px){.ac .defile .st{min-height:calc(100svh - 72px);opacity:.0;transform:translateY(21px);transition:opacity .618s,transform .618s}.ac .defile .st.on{opacity:1;transform:none}}
+/* « Des biens en avant-première » : les photos restent floues 3 s, puis
+   deviennent nettes toutes en même temps, une seule fois. */
+.ac .mz{animation:none!important;filter:blur(7px);transform:scale(1.1);transition:filter 1.618s ease,transform 1.618s ease}
+.ac .net-ok .mz{filter:none;transform:none}
+@media (prefers-reduced-motion: reduce){.ac .mz{filter:none;transform:none;transition:none}}
