@@ -245,3 +245,16 @@ html{scroll-snap-type:none!important}
 @media (max-width:820px){.ac .defile .st{transform:translateY(8px)}}
 @media (min-width:821px){.ac .defile .st{transform:translateY(8px)}}
 .ac .defile .st.on{transform:none}
+/* Chaque partie bien marquée : l'intitulé (Votre projet, Vos agents, Sans
+   engagement…) est plus grand que le texte, en violet, et chaque partie est
+   séparée de la suivante par un filet. */
+.ac p.kick:not([style]){font-size:16px;letter-spacing:.16em;color:var(--vi);gap:21px}
+.ac p.kick:not([style]) i{width:55px;opacity:.6}
+.ac .defile .st>.kick{font-size:14.18px!important;letter-spacing:.14em;color:var(--vi)}
+.ac section:has(p.kick:not([style])){border-top:1px solid var(--tr)}
+@media (max-width:520px){
+.ac p.kick:not([style]){font-size:16px;letter-spacing:.14em}
+.ac p.kick:not([style]) i{width:34px}
+.ac .sec{padding-block:89px}
+.ac .defile .st>.kick{font-size:12.58px!important}
+}
