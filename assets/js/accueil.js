@@ -113,7 +113,53 @@
       var a = t0.top <= ligne + 34;
       if (meilleur !== etape || n !== allumees || a !== arrive) { etape = meilleur; allumees = n; arrive = a; dessiner(); }
     };
-    window.addEventListener('scroll', function () { if (!attente) { attente = true; requestAnimationFrame(lire); } }, { passive: true });
+    // Calage doux : quand on lâche le défilement près d'une étape, la page
+    // glisse en douceur jusqu'à elle (une étape = un écran).
+    var enCours = false, minuteurCalage = null, derniere = null;
+    var cibleDe = function (b) {
+      var r = b.getBoundingClientRect();
+      return window.innerWidth <= 820 ? r.bottom + window.scrollY - window.innerHeight : r.top + window.scrollY - 72;
+    };
+    var caler = function () {
+      if (enCours || reduit) return;
+      var y = window.scrollY, cibles = Array.prototype.map.call(boutons, cibleDe);
+      var demi = window.innerHeight * 0.5;
+      if (y < cibles[0] - demi || y > cibles[cibles.length - 1] + demi) { derniere = null; return; }
+      // Étape visée : la plus proche, mais un petit geste suffit pour passer à la suivante
+      // (ou revenir à la précédente) dans le sens du défilement.
+      var proche = 0; cibles.forEach(function (c, i) { if (Math.abs(c - y) < Math.abs(cibles[proche] - y)) proche = i; });
+      var idx = proche, seuil = window.innerHeight * 0.08;
+      // Au-delà de la dernière étape (ou avant la première), on laisse sortir librement.
+      if (derniere === cibles.length - 1 && y > cibles[derniere] + seuil) { derniere = null; return; }
+      if (derniere === 0 && y < cibles[0] - seuil) { derniere = null; return; }
+      if (derniere !== null && derniere < cibles.length) {
+        if (y > cibles[derniere] + seuil) idx = Math.max(proche, Math.min(cibles.length - 1, derniere + 1));
+        else if (y < cibles[derniere] - seuil) idx = Math.min(proche, Math.max(0, derniere - 1));
+        else idx = derniere;
+      }
+      derniere = idx;
+      var t = cibles[idx];
+      var d = t - y; if (Math.abs(d) < 2) return;
+      var duree = Math.max(420, Math.min(900, Math.abs(d) * 1.6)), debut = null;
+      enCours = true;
+      var pas = function (now) {
+        if (!enCours) return;
+        if (debut === null) debut = now;
+        var k = Math.min(1, (now - debut) / duree);
+        var e = 1 - Math.pow(1 - k, 3); // ralentit en douceur à l'arrivée
+        window.scrollTo(0, y + d * e);
+        if (k < 1) requestAnimationFrame(pas); else enCours = false;
+      };
+      requestAnimationFrame(pas);
+    };
+    var stopper = function () { enCours = false; };
+    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, stopper, { passive: true }); });
+    window.addEventListener('scroll', function () {
+      if (!attente) { attente = true; requestAnimationFrame(lire); }
+      if (enCours) return;
+      clearTimeout(minuteurCalage);
+      minuteurCalage = setTimeout(caler, window.innerWidth <= 820 ? 160 : 200);
+    }, { passive: true });
     lire();
     dessiner();
   }
