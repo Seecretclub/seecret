@@ -6,6 +6,31 @@
   var reduit = false;
   try { reduit = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* rien */ }
 
+  /* ---------------- Blocs : chaque animation démarre quand on arrive dessus ----------------
+     Chaque section reçoit la classe « en-vue » quand elle est à l'écran ; elle
+     reçoit aussi les événements « bloc-entre » et « bloc-sort ». Les boucles
+     (texte « invisible », conversation, avant-première) repartent de zéro à
+     chaque arrivée sur leur bloc, et s'arrêtent quand on le quitte. */
+  var blocs = document.querySelectorAll('.ac section');
+  if ('IntersectionObserver' in window) {
+    var obsBlocs = new IntersectionObserver(function (entrees) {
+      entrees.forEach(function (en) {
+        var dedans = en.isIntersecting && (en.intersectionRatio >= 0.3 || en.intersectionRect.height >= window.innerHeight * 0.5);
+        if (dedans === en.target.classList.contains('en-vue')) return;
+        en.target.classList.toggle('en-vue', dedans);
+        en.target.dispatchEvent(new CustomEvent(dedans ? 'bloc-entre' : 'bloc-sort'));
+      });
+    }, { threshold: [0, 0.1, 0.2, 0.3, 0.5] });
+    Array.prototype.forEach.call(blocs, function (s) { obsBlocs.observe(s); });
+  } else {
+    Array.prototype.forEach.call(blocs, function (s) { s.classList.add('en-vue'); });
+  }
+  var surBloc = function (el, entre, sort) {
+    var s = el && el.closest('section'); if (!s) return;
+    s.addEventListener('bloc-entre', entre); if (sort) s.addEventListener('bloc-sort', sort);
+    if (s.classList.contains('en-vue')) entre();
+  };
+
   /* ---------------- Immeuble ---------------- */
   var boutons = document.querySelectorAll('.ac [data-etape]');
   var fenetres = document.querySelectorAll('.ac [data-w]');
@@ -181,6 +206,16 @@
     choisir('non');
   }
 
+  /* ---------------- Avant-première : flou 3 s à l'arrivée, puis tout devient net ---------------- */
+  var premiere = document.querySelector('.ac .mz');
+  if (premiere) {
+    var blocAvant = premiere.closest('section'), minuteurNet = null;
+    surBloc(premiere, function () {
+      clearTimeout(minuteurNet); blocAvant.classList.remove('net-ok');
+      minuteurNet = setTimeout(function () { blocAvant.classList.add('net-ok'); }, 3000);
+    }, function () { clearTimeout(minuteurNet); blocAvant.classList.remove('net-ok'); });
+  }
+
   /* ---------------- Conversation ---------------- */
   var bulles = {
     m1: document.querySelector('.ac [data-chat="m1"]'),
@@ -196,7 +231,11 @@
       bulles.ecrit.hidden = pas !== 4;
       bulles.m3.hidden = !(pas >= 5);
     };
-    setInterval(function () { pas = pas >= 8 ? 0 : pas + 1; montrerChat(); }, 1618);
+    var minuteurChat = null;
     montrerChat();
+    surBloc(bulles.m1, function () {
+      clearInterval(minuteurChat); pas = 0; montrerChat();
+      minuteurChat = setInterval(function () { pas = pas >= 8 ? 0 : pas + 1; montrerChat(); }, 1618);
+    }, function () { clearInterval(minuteurChat); pas = 0; montrerChat(); });
   }
 })();
