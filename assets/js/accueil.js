@@ -11,7 +11,7 @@
   var fenetres = document.querySelectorAll('.ac [data-w]');
   if (boutons.length && fenetres.length) {
     var MARCHE = 8, MOI = 21, VISITE = 17;
-    var MEMBRES = [1, 3, 5, 7, 11, 12, 14, 16, 17, 19, 23, 25, 26, 28];
+    var MEMBRES = [5, 6, 7, 11, 12, 14, 16, 18, 19, 23, 25, 26, 28, 10];
     var etape = 0;
     var q = function (sel) { return document.querySelector('.ac ' + sel); };
     var montrer = function (el, oui) { if (el) el.hidden = !oui; };
@@ -44,17 +44,35 @@
       var ne = q('[data-n-etape]'); if (ne) ne.textContent = '0' + etape;
       var fl = q('[data-fil]'); if (fl) fl.style.transform = 'scaleX(' + ((etape + 1) / 5) + ')';
       var fd = q('[data-fil-defile]'); if (fd) fd.classList.toggle('fin', etape >= 4);
+      if (typeof viser === 'function') viser(true);
     };
-    // L'immeuble tient toujours en entier à l'écran (en grand sur ordinateur,
-    // en bandeau compact en haut sur téléphone).
+    // Immeuble large, recadré sur les étages (toit et rez-de-chaussée hors
+    // cadre) ; le cadre glisse vers la fenêtre de l'étape en cours.
     var immeuble = document.querySelector('.ac .colle .hz');
+    var cadre = document.querySelector('.ac .cadre-imm');
+    var FOCUS = [MARCHE, MOI, 14, VISITE, VISITE];
+    var viser = function (doux) {
+      if (!cadre) return;
+      var w = cadre.querySelector('[data-w="' + FOCUS[etape] + '"]'); if (!w) return;
+      var rc = cadre.getBoundingClientRect(), rw = w.getBoundingClientRect();
+      var cible = cadre.scrollTop + (rw.top + rw.height / 2) - (rc.top + rc.height / 2);
+      var pierre = immeuble.querySelector('.pierre').getBoundingClientRect();
+      var min = cadre.scrollTop + pierre.top - rc.top - 34, max = cadre.scrollTop + pierre.bottom - rc.top - rc.height + 8;
+      cible = Math.max(min, Math.min(Math.max(min, max), cible));
+      try { cadre.scrollTo({ top: cible, behavior: doux && !reduit ? 'smooth' : 'auto' }); } catch (e) { cadre.scrollTop = cible; }
+    };
     var ajuster = function () {
-      if (!immeuble) return;
+      if (!immeuble || !cadre) return;
       immeuble.style.zoom = '';
-      var h = immeuble.offsetHeight; if (!h) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.34 : window.innerHeight - 72 - 34 - 110;
-      immeuble.style.zoom = String(Math.min(1, Math.max(0.3, dispo / h)));
+      var H = tel ? Math.round(window.innerHeight * 0.34) : window.innerHeight - 72 - 21 - 150;
+      cadre.style.height = H + 'px';
+      var p = immeuble.querySelector('.pierre').getBoundingClientRect().height;
+      var largeur = cadre.clientWidth / 500;
+      // Ordinateur : tous les étages tiennent ; téléphone : trois quarts, le cadre suit l'étape.
+      var z = tel ? Math.min(largeur * 0.94, H / (p * 0.5)) : Math.min(largeur, H / (p * 0.66));
+      immeuble.style.zoom = String(Math.max(0.3, z));
+      viser(false);
     };
     ajuster();
     window.addEventListener('resize', ajuster);
@@ -96,14 +114,14 @@
     ecrit: document.querySelector('.ac [data-chat="ecrit"]')
   };
   if (bulles.m1 && !reduit) {
-    var pas = 3;
+    var pas = 0;
     var montrerChat = function () {
-      bulles.m1.hidden = !(pas >= 1);
+      bulles.m1.hidden = false;
       bulles.m2.hidden = !(pas >= 3);
       bulles.ecrit.hidden = pas !== 4;
       bulles.m3.hidden = !(pas >= 5);
     };
-    setInterval(function () { pas = pas >= 7 ? 0 : pas + 1; montrerChat(); }, 1618);
+    setInterval(function () { pas = pas >= 8 ? 0 : pas + 1; montrerChat(); }, 1618);
     montrerChat();
   }
 })();
