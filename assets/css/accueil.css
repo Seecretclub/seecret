@@ -85,7 +85,6 @@
 
 /* Fonctionnement : l'immeuble reste fixe, le défilement s'arrête sur chaque
    paragraphe et allume les fenêtres de l'étape. */
-html{scroll-snap-type:y proximity;scroll-padding-top:72px}
 .ac .defile{align-items:start}
 .ac .defile .st{min-height:calc(100svh - 72px);display:flex;flex-direction:column;justify-content:center;scroll-snap-align:center;scroll-snap-stop:always;cursor:default;border-top:0;padding:34px 0}
 .ac .defile .st>span:first-child{border-top:1px solid var(--tr);padding-top:21px}
@@ -98,7 +97,6 @@ html{scroll-snap-type:y proximity;scroll-padding-top:72px}
 .ac .colle figcaption .fr{font-size:25.9px!important}
 .ac .defile .st{min-height:62svh;scroll-snap-align:end}
 }
-@media (prefers-reduced-motion: reduce){html{scroll-snap-type:none}}
 
 /* Étapes : grand numéro, fil de progression, invitation à défiler */
 .ac .defile .num{display:block;font-size:clamp(55px,6vw,89px);line-height:1;font-weight:300;font-style:italic;color:var(--vi);opacity:.16;margin-bottom:-8px;letter-spacing:-.02em;transition:opacity .618s}
