@@ -68,7 +68,7 @@
       immeuble.style.zoom = '';
       var h = immeuble.offsetHeight; if (!h) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.42 : window.innerHeight - 72 - 34 - 110;
+      var dispo = tel ? window.innerHeight * 0.44 : window.innerHeight - 72 - 34 - 110;
       var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.zoom = String(z);
       // Les étiquettes gardent leur vraie taille, lisibles quelle que soit l'échelle de l'immeuble.
