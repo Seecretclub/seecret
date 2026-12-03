@@ -38,15 +38,13 @@
       });
       montrer(q('[data-tag="marche"]'), etape === 0);
       montrer(q('[data-tag="moi"]'), etape >= 1);
-      montrer(q('[data-tag="membre"]'), etape === 2);
       montrer(q('[data-tag="visite"]'), etape >= 3);
       // Chaque étiquette dit ce qui se passe à cette étape ; elle réapparaît
       // doucement quand son texte change.
       var TXT = {
-        marche: ['En vente · visible de tous'],
-        moi: ['', 'Votre bien · vu des seuls membres', 'Votre bien · suivi par 3 membres', 'Votre bien · suivi par 3 membres', 'Votre bien · suivi par 3 membres'],
-        membre: ['', '', 'Le bien d’un membre · Paris 6ᵉ'],
-        visite: ['', '', '', 'Ouvert aux visites · jeudi 10 h', 'Offre acceptée · clefs remises']
+        marche: ['En vente'],
+        moi: ['Votre bien'],
+        visite: ['', '', '', 'Ouvert aux visites', 'Offre acceptée']
       };
       Object.keys(TXT).forEach(function (k) {
         var b = q('[data-tag-txt="' + k + '"]'); var v = TXT[k][Math.min(etape, TXT[k].length - 1)];
