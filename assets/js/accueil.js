@@ -95,7 +95,7 @@
       immeuble.style.transform = ''; immeuble.style.width = ''; immeuble.style.margin = '';
       var w = immeuble.offsetWidth, h = immeuble.offsetHeight; if (!h || !w) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? (window.innerHeight - 72) * 0.618 : (window.innerHeight - 72) * 0.854;
+      var dispo = tel ? window.innerHeight * 0.5 : (window.innerHeight - 72) * 0.854;
       var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.width = w + 'px';
       immeuble.style.transformOrigin = '50% 0';
