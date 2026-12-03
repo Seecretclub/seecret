@@ -12,7 +12,7 @@
   if (boutons.length && fenetres.length) {
     var MARCHE = 8, MOI = 21, VISITE = 17;
     var MEMBRES = [1, 3, 5, 7, 11, 12, 14, 16, 17, 19, 23, 25, 26, 28];
-    var etape = 0;
+    var etape = 0, allumees = 0, arrive = false;
     var q = function (sel) { return document.querySelector('.ac ' + sel); };
     var montrer = function (el, oui) { if (el) el.hidden = !oui; };
 
@@ -21,9 +21,12 @@
       Array.prototype.forEach.call(fenetres, function (f) {
         var i = Number(f.getAttribute('data-w'));
         var k = 'w-off';
-        if (i === MARCHE) k = 'w-lamp';
+        if (i === MARCHE && arrive) k = 'w-lamp';
         if (etape >= 1 && i === MOI) k = 'w-lamp';
-        if (etape >= 2 && MEMBRES.indexOf(i) > -1) k = 'w-lamp';
+        // Entre « Pour voir, il faut montrer » et « Chaque membre en fait autant »,
+        // les fenêtres des membres s'allument une à une au fil du défilement.
+        var rang = MEMBRES.indexOf(i);
+        if (rang > -1 && (etape >= 3 || (etape >= 1 && rang < allumees))) k = 'w-lamp';
         if (etape >= 3 && i === VISITE) k = 'w-open';
         if (k !== 'w-off') nb++;
         f.classList.remove('w-off', 'w-lamp', 'w-open');
@@ -36,7 +39,7 @@
         // pour les cartes de la candidature.
         if (n === etape) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
       });
-      montrer(q('[data-tag="marche"]'), etape === 0);
+      montrer(q('[data-tag="marche"]'), arrive && etape === 0);
       montrer(q('[data-tag="moi"]'), etape >= 1);
       montrer(q('[data-tag="visite"]'), etape >= 3);
       // Chaque étiquette dit ce qui se passe à cette étape ; elle réapparaît
@@ -65,8 +68,8 @@
       immeuble.style.zoom = '';
       var h = immeuble.offsetHeight; if (!h) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.34 : window.innerHeight - 72 - 34 - 110;
-      var z = Math.min(1, Math.max(0.3, dispo / h));
+      var dispo = tel ? window.innerHeight * 0.44 : window.innerHeight - 72 - 34 - 110;
+      var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.zoom = String(z);
       // Les étiquettes gardent leur vraie taille, lisibles quelle que soit l'échelle de l'immeuble.
       immeuble.style.setProperty('--iz', String(1 / z));
@@ -75,14 +78,34 @@
     window.addEventListener('resize', ajuster);
     // L'étape suit le défilement : le paragraphe au milieu de l'écran allume
     // ses fenêtres (l'immeuble reste fixe à côté).
-    if ('IntersectionObserver' in window) {
-      var obs = new IntersectionObserver(function (entrees) {
-        entrees.forEach(function (en) {
-          if (en.isIntersecting) { var n = Number(en.target.getAttribute('data-etape')); if (n !== etape) { etape = n; dessiner(); } }
-        });
-      }, { rootMargin: '-45% 0px -45% 0px' });
-      Array.prototype.forEach.call(boutons, function (b) { obs.observe(b); });
-    }
+    // Le paragraphe le plus proche de la ligne de lecture donne l'étape
+    // (milieu de l'écran sur ordinateur, sous l'immeuble sur téléphone).
+    var attente = false;
+    var lire = function () {
+      attente = false;
+      var ligne = window.innerHeight * (window.innerWidth <= 820 ? 0.8 : 0.5);
+      var meilleur = etape, ecart = Infinity;
+      Array.prototype.forEach.call(boutons, function (b) {
+        var t = b.lastElementChild || b; var r = t.getBoundingClientRect();
+        var d = Math.abs((r.top + r.bottom) / 2 - ligne);
+        if (d < ecart) { ecart = d; meilleur = Number(b.getAttribute('data-etape')); }
+      });
+      // Crescendo : part de fenêtres membres allumées entre l'étape 1 et l'étape 2.
+      var t1 = boutons[1] && (boutons[1].lastElementChild || boutons[1]).getBoundingClientRect();
+      var t2 = boutons[2] && (boutons[2].lastElementChild || boutons[2]).getBoundingClientRect();
+      var n = allumees;
+      if (t1 && t2) {
+        var c1 = (t1.top + t1.bottom) / 2, c2 = (t2.top + t2.bottom) / 2;
+        var p = Math.max(0, Math.min(1, (ligne - c1) / (c2 - c1)));
+        n = Math.round(p * MEMBRES.length);
+      }
+      // « En vente » s'allume quand « Le marché immobilier… » arrive à la ligne de lecture.
+      var t0 = (boutons[0].lastElementChild || boutons[0]).getBoundingClientRect();
+      var a = (t0.top + t0.bottom) / 2 <= ligne + 34;
+      if (meilleur !== etape || n !== allumees || a !== arrive) { etape = meilleur; allumees = n; arrive = a; dessiner(); }
+    };
+    window.addEventListener('scroll', function () { if (!attente) { attente = true; requestAnimationFrame(lire); } }, { passive: true });
+    lire();
     dessiner();
   }
 
