@@ -235,3 +235,7 @@ html{scroll-snap-type:none!important}
 .ac .mz{animation:none!important;filter:blur(7px);transform:scale(1.1);transition:filter 1.618s ease,transform 1.618s ease}
 .ac .net-ok .mz{filter:none;transform:none}
 @media (prefers-reduced-motion: reduce){.ac .mz{filter:none;transform:none;transition:none}}
+
+/* Les boucles CSS ne tournent que dans le bloc à l'écran, et repartent de zéro à l'arrivée */
+.ac section:not(.en-vue) .inv,.ac section:not(.en-vue) .bul{animation:none!important}
+.ac section:not(.en-vue) .mz{transition:none}
