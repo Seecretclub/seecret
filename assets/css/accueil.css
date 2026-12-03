@@ -239,3 +239,9 @@ html{scroll-snap-type:none!important}
 /* Les boucles CSS ne tournent que dans le bloc à l'écran, et repartent de zéro à l'arrivée */
 .ac section:not(.en-vue) .inv,.ac section:not(.en-vue) .bul{animation:none!important}
 .ac section:not(.en-vue) .mz{transition:none}
+
+/* Arrivée du texte plus douce (moins de mouvement, fondu plus long) */
+.ac .defile .st{transition:opacity .987s ease,transform .987s ease!important}
+@media (max-width:820px){.ac .defile .st{transform:translateY(8px)}}
+@media (min-width:821px){.ac .defile .st{transform:translateY(8px)}}
+.ac .defile .st.on{transform:none}
