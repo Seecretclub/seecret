@@ -167,3 +167,6 @@
 @media (max-width:820px){.ac .colle .hz{max-width:360px}}
 @media (max-width:820px){.ac .colle .win{aspect-ratio:1/1.2}.ac .colle .win.luc{aspect-ratio:1/.95}}
 @media (max-width:820px){.ac .defile .st{justify-content:flex-end;padding:34px 0 21svh;min-height:72svh}}
+/* Téléphone : façade plus large et étiquettes plus discrètes */
+@media (max-width:820px){.ac .colle .win{aspect-ratio:1/.95}.ac .colle .win.luc{aspect-ratio:1/.8}.ac .colle .etage{gap:13px}.ac .colle .tag{font-size:9px;padding:3px 8px;gap:5px;letter-spacing:.02em;box-shadow:0 3px 8px rgba(20,18,16,.16)}.ac .colle .tag i{width:5px;height:5px}}
+@media (max-width:820px){.ac .defile .st{padding-bottom:12svh}}

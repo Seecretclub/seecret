@@ -68,7 +68,7 @@
       immeuble.style.zoom = '';
       var h = immeuble.offsetHeight; if (!h) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.38 : window.innerHeight - 72 - 34 - 110;
+      var dispo = tel ? window.innerHeight * 0.42 : window.innerHeight - 72 - 34 - 110;
       var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.zoom = String(z);
       // Les étiquettes gardent leur vraie taille, lisibles quelle que soit l'échelle de l'immeuble.
@@ -83,7 +83,7 @@
     var attente = false;
     var lire = function () {
       attente = false;
-      var ligne = window.innerHeight * (window.innerWidth <= 820 ? 0.72 : 0.5);
+      var ligne = window.innerHeight * (window.innerWidth <= 820 ? 0.8 : 0.5);
       var meilleur = etape, ecart = Infinity;
       Array.prototype.forEach.call(boutons, function (b) {
         var t = b.lastElementChild || b; var r = t.getBoundingClientRect();
