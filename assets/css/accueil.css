@@ -181,3 +181,29 @@
 .ac .defile .st{min-height:52svh;justify-content:center;padding:34px 0!important;opacity:.28;transition:opacity .382s}
 .ac .defile .st.on{opacity:1}
 }
+/* Téléphone : une étape = un écran (l'immeuble en haut, son texte dessous),
+   le défilement s'arrête à chaque étape ; fenêtres à leurs proportions normales,
+   rez-de-chaussée plus bas. */
+@media (max-width:820px){
+html{scroll-snap-type:y proximity}
+.ac .colle .win{aspect-ratio:1/1.55;border-width:2px}
+.ac .colle .win.luc{aspect-ratio:1/1.15}
+.ac .colle .etage{gap:13px;padding:13px 0 8px}
+.ac .colle .rdc{height:64px}
+.ac .colle .arc{height:40px}
+.ac .colle .porte{height:50px}
+.ac .defile .st{min-height:calc(100svh - 72px - var(--bande,360px));justify-content:center;padding:21px 0!important;scroll-snap-align:end;scroll-snap-stop:always;opacity:0;transform:translateY(13px);transition:opacity .5s,transform .5s}
+.ac .defile .st.on{opacity:1;transform:none}
+.ac .defile .st .fr{font-size:22px!important;line-height:1.2!important}
+}
+@media (max-width:820px) and (prefers-reduced-motion: reduce){html{scroll-snap-type:none}}
+/* Téléphone : tout le site moins « zoomé » */
+@media (max-width:520px){
+.ac{font-size:15px;--gut:18px}
+.ac h1{font-size:41.9px!important}
+.ac h2{font-size:30px!important;line-height:1.12!important}
+.ac h3{font-size:20.4px!important}
+.ac .sec{padding-block:55px}
+.ac .kick{font-size:10.5px}
+.ac .btn{min-height:48px;padding:0 26px;font-size:15px}
+}
