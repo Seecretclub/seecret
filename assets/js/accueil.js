@@ -95,7 +95,7 @@
       immeuble.style.transform = ''; immeuble.style.width = ''; immeuble.style.margin = '';
       var w = immeuble.offsetWidth, h = immeuble.offsetHeight; if (!h || !w) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? (window.innerHeight - 72) * 0.618 : (window.innerHeight - 72) * 0.854;
+      var dispo = tel ? window.innerHeight * 0.5 : (window.innerHeight - 72) * 0.854;
       var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.width = w + 'px';
       immeuble.style.transformOrigin = '50% 0';
@@ -140,13 +140,15 @@
     };
     // Calage doux : quand on lâche le défilement près d'une étape, la page
     // glisse en douceur jusqu'à elle (une étape = un écran).
-    var enCours = false, minuteurCalage = null, derniere = null;
+    var enCours = false, minuteurCalage = null, derniere = null, doigt = false;
+    window.addEventListener('touchstart', function () { doigt = true; }, { passive: true });
+    window.addEventListener('touchend', function () { doigt = false; clearTimeout(minuteurCalage); minuteurCalage = setTimeout(caler, 377); }, { passive: true });
     var cibleDe = function (b) {
       var r = b.getBoundingClientRect();
       return window.innerWidth <= 820 ? r.bottom + window.scrollY - window.innerHeight : r.top + window.scrollY - 72;
     };
     var caler = function () {
-      if (enCours || reduit) return;
+      if (enCours || reduit || doigt) return;
       var y = window.scrollY, cibles = Array.prototype.map.call(boutons, cibleDe);
       var demi = window.innerHeight * 0.5;
       if (y < cibles[0] - demi || y > cibles[cibles.length - 1] + demi) { derniere = null; return; }
@@ -165,13 +167,14 @@
       derniere = idx;
       var t = cibles[idx];
       var d = t - y; if (Math.abs(d) < 2) return;
-      var duree = Math.max(377, Math.min(987, Math.abs(d) * 1.618)), debut = null;
+      var duree = Math.max(610, Math.min(1597, Math.abs(d) * 2.618)), debut = null;
       enCours = true;
       var pas = function (now) {
         if (!enCours) return;
         if (debut === null) debut = now;
         var k = Math.min(1, (now - debut) / duree);
-        var e = 1 - Math.pow(1 - k, 3); // ralentit en douceur à l'arrivée
+        // Départ et arrivée en douceur (pas d'à-coup quand le texte vient se caler).
+        var e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
         window.scrollTo(0, y + d * e);
         if (k < 1) requestAnimationFrame(pas); else enCours = false;
       };
@@ -183,7 +186,7 @@
       if (!attente) { attente = true; requestAnimationFrame(lire); }
       if (enCours) return;
       clearTimeout(minuteurCalage);
-      minuteurCalage = setTimeout(caler, window.innerWidth <= 820 ? 144 : 233);
+      minuteurCalage = setTimeout(caler, window.innerWidth <= 820 ? 233 : 377);
     }, { passive: true });
     lire();
     dessiner();
