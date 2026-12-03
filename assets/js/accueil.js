@@ -65,8 +65,8 @@
       immeuble.style.zoom = '';
       var h = immeuble.offsetHeight; if (!h) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.34 : window.innerHeight - 72 - 34 - 110;
-      var z = Math.min(1, Math.max(0.3, dispo / h));
+      var dispo = tel ? window.innerHeight * 0.38 : window.innerHeight - 72 - 34 - 110;
+      var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.zoom = String(z);
       // Les étiquettes gardent leur vraie taille, lisibles quelle que soit l'échelle de l'immeuble.
       immeuble.style.setProperty('--iz', String(1 / z));
@@ -75,14 +75,22 @@
     window.addEventListener('resize', ajuster);
     // L'étape suit le défilement : le paragraphe au milieu de l'écran allume
     // ses fenêtres (l'immeuble reste fixe à côté).
-    if ('IntersectionObserver' in window) {
-      var obs = new IntersectionObserver(function (entrees) {
-        entrees.forEach(function (en) {
-          if (en.isIntersecting) { var n = Number(en.target.getAttribute('data-etape')); if (n !== etape) { etape = n; dessiner(); } }
-        });
-      }, { rootMargin: '-45% 0px -45% 0px' });
-      Array.prototype.forEach.call(boutons, function (b) { obs.observe(b); });
-    }
+    // Le paragraphe le plus proche de la ligne de lecture donne l'étape
+    // (milieu de l'écran sur ordinateur, sous l'immeuble sur téléphone).
+    var attente = false;
+    var lire = function () {
+      attente = false;
+      var ligne = window.innerHeight * (window.innerWidth <= 820 ? 0.72 : 0.5);
+      var meilleur = etape, ecart = Infinity;
+      Array.prototype.forEach.call(boutons, function (b) {
+        var t = b.lastElementChild || b; var r = t.getBoundingClientRect();
+        var d = Math.abs((r.top + r.bottom) / 2 - ligne);
+        if (d < ecart) { ecart = d; meilleur = Number(b.getAttribute('data-etape')); }
+      });
+      if (meilleur !== etape) { etape = meilleur; dessiner(); }
+    };
+    window.addEventListener('scroll', function () { if (!attente) { attente = true; requestAnimationFrame(lire); } }, { passive: true });
+    lire();
     dessiner();
   }
 
