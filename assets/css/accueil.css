@@ -150,3 +150,13 @@ html{scroll-snap-type:y proximity;scroll-padding-top:72px}
 /* Le texte de chaque étape se pose sur la ligne d'or haute (38,2 % de l'écran) */
 .ac .defile .st{justify-content:flex-start;padding-top:calc((100svh - 72px) * .382 - 34px)}
 @media (max-width:820px){.ac .colle{background:#f6f3ee}.ac .defile .st{padding-top:34px;justify-content:center}}
+
+/* Étiquettes de l'immeuble : elles racontent l'étape (texte qui change, apparition douce, point qui pulse) */
+.ac .tag{font-size:12.5px;padding:7px 14px;gap:8px;letter-spacing:.03em;box-shadow:0 8px 21px rgba(20,18,16,.16)}
+.ac .tag b{font-weight:600}
+.ac .tag i{position:relative;flex:none}
+@keyframes pouls{0%{transform:scale(.4);opacity:.7}61.8%,100%{transform:scale(1.6);opacity:0}}
+.ac .tag.change{animation:pop .618s both}
+@media (max-width:820px){.ac .tag{font-size:11px;padding:5px 11px}}
+@media (prefers-reduced-motion: reduce){.ac .tag i::after{animation:none}}
+.ac .colle .tag{zoom:var(--iz,1)}
