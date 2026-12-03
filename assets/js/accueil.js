@@ -149,6 +149,8 @@
     };
     var caler = function () {
       if (enCours || reduit || doigt) return;
+      // Écran tactile : c'est le calage du navigateur qui s'en charge (fiable sur iPhone).
+      try { if (window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 820) return; } catch (e) { /* rien */ }
       var y = window.scrollY, cibles = Array.prototype.map.call(boutons, cibleDe);
       var demi = window.innerHeight * 0.5;
       if (y < cibles[0] - demi || y > cibles[cibles.length - 1] + demi) { derniere = null; return; }
