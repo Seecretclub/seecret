@@ -65,12 +65,18 @@
     var immeuble = document.querySelector('.ac .colle .hz');
     var ajuster = function () {
       if (!immeuble) return;
-      immeuble.style.zoom = '';
-      var h = immeuble.offsetHeight; if (!h) return;
+      // Mise à l'échelle par transform (et non zoom, que Safari sur iPhone
+      // applique différemment : l'immeuble y restait en pleine taille).
+      immeuble.style.transform = ''; immeuble.style.width = ''; immeuble.style.margin = '';
+      var w = immeuble.offsetWidth, h = immeuble.offsetHeight; if (!h || !w) return;
       var tel = window.innerWidth <= 820;
       var dispo = tel ? window.innerHeight * 0.5 : window.innerHeight - 72 - 34 - 110;
       var z = Math.min(1, Math.max(0.15, dispo / h));
-      immeuble.style.zoom = String(z);
+      immeuble.style.width = w + 'px';
+      immeuble.style.transformOrigin = '50% 0';
+      immeuble.style.transform = 'scale(' + z + ')';
+      immeuble.style.marginBottom = (-h * (1 - z)) + 'px';
+      immeuble.style.marginLeft = immeuble.style.marginRight = (-w * (1 - z) / 2) + 'px';
       // Les étiquettes gardent leur vraie taille, lisibles quelle que soit l'échelle de l'immeuble.
       immeuble.style.setProperty('--iz', String(1 / z));
       // Hauteur de la bande de l'immeuble : sur téléphone, chaque étape occupe le reste de l'écran.
