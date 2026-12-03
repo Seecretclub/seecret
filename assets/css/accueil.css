@@ -144,3 +144,9 @@ html{scroll-snap-type:y proximity;scroll-padding-top:72px}
 @keyframes descend{0%{transform:scaleY(0);opacity:0}38.2%{transform:scaleY(1);opacity:1}76.4%{transform:scaleY(1) translateY(8px);opacity:0}100%{opacity:0}}
 @media (max-width:520px){.ac .bascule button{padding:13px 15px;font-size:13px}}
 @media (prefers-reduced-motion: reduce){.ac .descendre svg{animation:none}}
+
+/* Fonctionnement : fond pierre de Paris, du papier au calcaire (bascule à 61,8 %) */
+.ac .pierre-fond{background:linear-gradient(180deg,var(--pap) 0%,#f4f0e9 61.8%,#ece6dc 100%)}
+/* Le texte de chaque étape se pose sur la ligne d'or haute (38,2 % de l'écran) */
+.ac .defile .st{justify-content:flex-start;padding-top:calc((100svh - 72px) * .382 - 34px)}
+@media (max-width:820px){.ac .colle{background:#f6f3ee}.ac .defile .st{padding-top:34px;justify-content:center}}
