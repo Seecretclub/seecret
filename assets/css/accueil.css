@@ -224,3 +224,9 @@ html{scroll-snap-type:y proximity}
 .ac .sec{padding-block:44px}
 .ac .kick{font-size:10px;letter-spacing:.14em}
 }
+
+/* Calage doux sur chaque étape (fait en JS, plus de calage brusque du navigateur) */
+html{scroll-snap-type:none!important}
+.ac .defile .st{scroll-snap-align:none!important}
+/* Ordinateur : une étape = un écran, le texte arrive en fondu au premier plan */
+@media (min-width:821px){.ac .defile .st{min-height:calc(100svh - 72px);opacity:.0;transform:translateY(21px);transition:opacity .618s,transform .618s}.ac .defile .st.on{opacity:1;transform:none}}
