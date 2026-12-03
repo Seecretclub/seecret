@@ -95,7 +95,7 @@
       immeuble.style.transform = ''; immeuble.style.width = ''; immeuble.style.margin = '';
       var w = immeuble.offsetWidth, h = immeuble.offsetHeight; if (!h || !w) return;
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.5 : window.innerHeight - 72 - 34 - 110;
+      var dispo = tel ? (window.innerHeight - 72) * 0.618 : (window.innerHeight - 72) * 0.854;
       var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.width = w + 'px';
       immeuble.style.transformOrigin = '50% 0';
@@ -117,7 +117,7 @@
     var attente = false;
     var lire = function () {
       attente = false;
-      var ligne = window.innerHeight * (window.innerWidth <= 820 ? 0.78 : 0.5);
+      var ligne = window.innerHeight * (window.innerWidth <= 820 ? 0.809 : 0.5);
       var meilleur = etape, ecart = Infinity;
       Array.prototype.forEach.call(boutons, function (b) {
         var t = b.lastElementChild || b; var r = t.getBoundingClientRect();
@@ -153,7 +153,7 @@
       // Étape visée : la plus proche, mais un petit geste suffit pour passer à la suivante
       // (ou revenir à la précédente) dans le sens du défilement.
       var proche = 0; cibles.forEach(function (c, i) { if (Math.abs(c - y) < Math.abs(cibles[proche] - y)) proche = i; });
-      var idx = proche, seuil = window.innerHeight * 0.08;
+      var idx = proche, seuil = window.innerHeight * 0.09;
       // Au-delà de la dernière étape (ou avant la première), on laisse sortir librement.
       if (derniere === cibles.length - 1 && y > cibles[derniere] + seuil) { derniere = null; return; }
       if (derniere === 0 && y < cibles[0] - seuil) { derniere = null; return; }
@@ -165,7 +165,7 @@
       derniere = idx;
       var t = cibles[idx];
       var d = t - y; if (Math.abs(d) < 2) return;
-      var duree = Math.max(420, Math.min(900, Math.abs(d) * 1.6)), debut = null;
+      var duree = Math.max(377, Math.min(987, Math.abs(d) * 1.618)), debut = null;
       enCours = true;
       var pas = function (now) {
         if (!enCours) return;
@@ -183,7 +183,7 @@
       if (!attente) { attente = true; requestAnimationFrame(lire); }
       if (enCours) return;
       clearTimeout(minuteurCalage);
-      minuteurCalage = setTimeout(caler, window.innerWidth <= 820 ? 160 : 200);
+      minuteurCalage = setTimeout(caler, window.innerWidth <= 820 ? 144 : 233);
     }, { passive: true });
     lire();
     dessiner();
