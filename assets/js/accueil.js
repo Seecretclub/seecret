@@ -38,8 +38,22 @@
       });
       montrer(q('[data-tag="marche"]'), etape === 0);
       montrer(q('[data-tag="moi"]'), etape >= 1);
+      montrer(q('[data-tag="membre"]'), etape === 2);
       montrer(q('[data-tag="visite"]'), etape >= 3);
-      var t = q('[data-tag-texte]'); if (t) t.textContent = etape >= 4 ? 'Offre acceptée' : 'Ouvert aux visites';
+      // Chaque étiquette dit ce qui se passe à cette étape ; elle réapparaît
+      // doucement quand son texte change.
+      var TXT = {
+        marche: ['En vente · visible de tous'],
+        moi: ['', 'Votre bien · vu des seuls membres', 'Votre bien · suivi par 3 membres', 'Votre bien · suivi par 3 membres', 'Votre bien · suivi par 3 membres'],
+        membre: ['', '', 'Le bien d’un membre · Paris 6ᵉ'],
+        visite: ['', '', '', 'Ouvert aux visites · jeudi 10 h', 'Offre acceptée · clefs remises']
+      };
+      Object.keys(TXT).forEach(function (k) {
+        var b = q('[data-tag-txt="' + k + '"]'); var v = TXT[k][Math.min(etape, TXT[k].length - 1)];
+        if (!b || !v || b.textContent === v) return;
+        b.textContent = v;
+        var tag = b.parentNode; tag.classList.remove('change'); void tag.offsetWidth; tag.classList.add('change');
+      });
       var c = q('[data-nb]'); if (c) c.textContent = String(nb);
       var ne = q('[data-n-etape]'); if (ne) ne.textContent = '0' + etape;
       var fl = q('[data-fil]'); if (fl) fl.style.transform = 'scaleX(' + ((etape + 1) / 5) + ')';
@@ -54,7 +68,10 @@
       var h = immeuble.offsetHeight; if (!h) return;
       var tel = window.innerWidth <= 820;
       var dispo = tel ? window.innerHeight * 0.34 : window.innerHeight - 72 - 34 - 110;
-      immeuble.style.zoom = String(Math.min(1, Math.max(0.3, dispo / h)));
+      var z = Math.min(1, Math.max(0.3, dispo / h));
+      immeuble.style.zoom = String(z);
+      // Les étiquettes gardent leur vraie taille, lisibles quelle que soit l'échelle de l'immeuble.
+      immeuble.style.setProperty('--iz', String(1 / z));
     };
     ajuster();
     window.addEventListener('resize', ajuster);
@@ -96,14 +113,14 @@
     ecrit: document.querySelector('.ac [data-chat="ecrit"]')
   };
   if (bulles.m1 && !reduit) {
-    var pas = 3;
+    var pas = 0;
     var montrerChat = function () {
-      bulles.m1.hidden = !(pas >= 1);
+      bulles.m1.hidden = false;
       bulles.m2.hidden = !(pas >= 3);
       bulles.ecrit.hidden = pas !== 4;
       bulles.m3.hidden = !(pas >= 5);
     };
-    setInterval(function () { pas = pas >= 7 ? 0 : pas + 1; montrerChat(); }, 1618);
+    setInterval(function () { pas = pas >= 8 ? 0 : pas + 1; montrerChat(); }, 1618);
     montrerChat();
   }
 })();
