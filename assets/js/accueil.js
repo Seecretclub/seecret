@@ -12,7 +12,7 @@
   if (boutons.length && fenetres.length) {
     var MARCHE = 8, MOI = 21, VISITE = 17;
     var MEMBRES = [1, 3, 5, 7, 11, 12, 14, 16, 17, 19, 23, 25, 26, 28];
-    var etape = 0, allumees = 0;
+    var etape = 0, allumees = 0, arrive = false;
     var q = function (sel) { return document.querySelector('.ac ' + sel); };
     var montrer = function (el, oui) { if (el) el.hidden = !oui; };
 
@@ -21,7 +21,7 @@
       Array.prototype.forEach.call(fenetres, function (f) {
         var i = Number(f.getAttribute('data-w'));
         var k = 'w-off';
-        if (i === MARCHE) k = 'w-lamp';
+        if (i === MARCHE && arrive) k = 'w-lamp';
         if (etape >= 1 && i === MOI) k = 'w-lamp';
         // Entre « Pour voir, il faut montrer » et « Chaque membre en fait autant »,
         // les fenêtres des membres s'allument une à une au fil du défilement.
@@ -39,7 +39,7 @@
         // pour les cartes de la candidature.
         if (n === etape) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
       });
-      montrer(q('[data-tag="marche"]'), etape === 0);
+      montrer(q('[data-tag="marche"]'), arrive && etape === 0);
       montrer(q('[data-tag="moi"]'), etape >= 1);
       montrer(q('[data-tag="visite"]'), etape >= 3);
       // Chaque étiquette dit ce qui se passe à cette étape ; elle réapparaît
@@ -99,7 +99,10 @@
         var p = Math.max(0, Math.min(1, (ligne - c1) / (c2 - c1)));
         n = Math.round(p * MEMBRES.length);
       }
-      if (meilleur !== etape || n !== allumees) { etape = meilleur; allumees = n; dessiner(); }
+      // « En vente » s'allume quand « Le marché immobilier… » arrive à la ligne de lecture.
+      var t0 = (boutons[0].lastElementChild || boutons[0]).getBoundingClientRect();
+      var a = (t0.top + t0.bottom) / 2 <= ligne + 34;
+      if (meilleur !== etape || n !== allumees || a !== arrive) { etape = meilleur; allumees = n; arrive = a; dessiner(); }
     };
     window.addEventListener('scroll', function () { if (!attente) { attente = true; requestAnimationFrame(lire); } }, { passive: true });
     lire();
