@@ -12,7 +12,7 @@
   if (boutons.length && fenetres.length) {
     var MARCHE = 8, MOI = 21, VISITE = 17;
     var MEMBRES = [1, 3, 5, 7, 11, 12, 14, 16, 17, 19, 23, 25, 26, 28];
-    var etape = 0;
+    var etape = 0, allumees = 0;
     var q = function (sel) { return document.querySelector('.ac ' + sel); };
     var montrer = function (el, oui) { if (el) el.hidden = !oui; };
 
@@ -23,7 +23,10 @@
         var k = 'w-off';
         if (i === MARCHE) k = 'w-lamp';
         if (etape >= 1 && i === MOI) k = 'w-lamp';
-        if (etape >= 2 && MEMBRES.indexOf(i) > -1) k = 'w-lamp';
+        // Entre « Pour voir, il faut montrer » et « Chaque membre en fait autant »,
+        // les fenêtres des membres s'allument une à une au fil du défilement.
+        var rang = MEMBRES.indexOf(i);
+        if (rang > -1 && (etape >= 3 || (etape >= 1 && rang < allumees))) k = 'w-lamp';
         if (etape >= 3 && i === VISITE) k = 'w-open';
         if (k !== 'w-off') nb++;
         f.classList.remove('w-off', 'w-lamp', 'w-open');
@@ -87,7 +90,16 @@
         var d = Math.abs((r.top + r.bottom) / 2 - ligne);
         if (d < ecart) { ecart = d; meilleur = Number(b.getAttribute('data-etape')); }
       });
-      if (meilleur !== etape) { etape = meilleur; dessiner(); }
+      // Crescendo : part de fenêtres membres allumées entre l'étape 1 et l'étape 2.
+      var t1 = boutons[1] && (boutons[1].lastElementChild || boutons[1]).getBoundingClientRect();
+      var t2 = boutons[2] && (boutons[2].lastElementChild || boutons[2]).getBoundingClientRect();
+      var n = allumees;
+      if (t1 && t2) {
+        var c1 = (t1.top + t1.bottom) / 2, c2 = (t2.top + t2.bottom) / 2;
+        var p = Math.max(0, Math.min(1, (ligne - c1) / (c2 - c1)));
+        n = Math.round(p * MEMBRES.length);
+      }
+      if (meilleur !== etape || n !== allumees) { etape = meilleur; allumees = n; dessiner(); }
     };
     window.addEventListener('scroll', function () { if (!attente) { attente = true; requestAnimationFrame(lire); } }, { passive: true });
     lire();
