@@ -105,7 +105,7 @@ html{scroll-snap-type:y proximity;scroll-padding-top:72px}
 .ac .defile .st.on .num{opacity:.32}
 .ac .defile .st>span.kick{border-top:1px solid var(--tr);padding-top:21px}
 .ac .defile .st>span:first-child{border-top:0;padding-top:0}
-.ac .fil{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:21px;width:min(100%,420px);margin-top:21px;color:var(--leg)}
+.ac .fil{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:21px;width:min(100%,420px);margin-top:21px;color:var(--leg)}
 .ac .fil-n{font-size:20.4px;line-height:1;font-variant-numeric:tabular-nums}
 .ac .fil-n b{font-weight:400;color:var(--enc)}
 .ac .fil-n i{font-style:italic;font-size:13px;margin-left:5px}
