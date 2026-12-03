@@ -207,3 +207,20 @@ html{scroll-snap-type:y proximity}
 .ac .kick{font-size:10.5px}
 .ac .btn{min-height:48px;padding:0 26px;font-size:15px}
 }
+/* Téléphone : tailles encore réduites partout, cartes « Aucune obligation » comprises */
+@media (max-width:520px){
+.ac{font-size:14.5px}
+.ac h1{font-size:38px!important}
+.ac h2{font-size:27px!important}
+.ac h3{font-size:18px!important}
+.ac .fr[style*="font-size: 25.9px"],.ac [style*="font-size: clamp(25.9px"]{font-size:19px!important}
+.ac .fr[style*="font-size: 32.9px"],.ac [style*="font-size: clamp(32.9px"]{font-size:23px!important}
+.ac p,.ac .txt{font-size:14.5px}
+.ac .engage{gap:8px!important}
+.ac .engage li{padding:13px!important;gap:13px!important;border-radius:6px!important}
+.ac .engage svg{width:22px;height:22px}
+.ac .engage .fr{font-size:16px!important}
+.ac .defile .st .fr{font-size:20px!important}
+.ac .sec{padding-block:44px}
+.ac .kick{font-size:10px;letter-spacing:.14em}
+}
