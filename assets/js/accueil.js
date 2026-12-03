@@ -59,6 +59,10 @@
       var pierre = immeuble.querySelector('.pierre').getBoundingClientRect();
       var min = cadre.scrollTop + pierre.top - rc.top - 34, max = cadre.scrollTop + pierre.bottom - rc.top - rc.height + 8;
       cible = Math.max(min, Math.min(Math.max(min, max), cible));
+      // Le récit : on part du toit, on reste sur les fenêtres, et à la remise des
+      // clefs on descend jusqu'à la porte.
+      if (etape === 0) cible = 0;
+      if (etape >= 4) cible = cadre.scrollHeight - cadre.clientHeight;
       try { cadre.scrollTo({ top: cible, behavior: doux && !reduit ? 'smooth' : 'auto' }); } catch (e) { cadre.scrollTop = cible; }
     };
     var ajuster = function () {
