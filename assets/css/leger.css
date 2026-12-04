@@ -1,0 +1,22 @@
+/* Téléphone : pages moins « zoomées » (candidature, connexion, espace membre).
+   Tailles ramenées sur l'échelle du nombre d'or (√φ depuis 16 px). */
+@media (max-width:520px){
+  body{font-size:14.18px}
+  h1{font-size:25.9px!important;line-height:1.236!important;letter-spacing:-.01em}
+  h2{font-size:20.35px!important;line-height:1.236!important}
+  h3{font-size:16px!important;line-height:1.382!important}
+  p,li,label{font-size:min(1em,13.35px)}
+  input,select,textarea{font-size:16px}
+  button,.btn,a[class*="btn"]{font-size:min(1em,14.18px)}
+}
+@media (max-width:520px){
+  .ed-panel,.se-card{padding:21px!important}
+  .ed-card-title{font-size:16px!important}
+  .ed-une-titre{font-size:20.35px!important}
+  .ed-price-big{font-size:25.9px!important}
+  h1.ed-title{font-size:20.35px!important}
+  h2.ed-title{font-size:16px!important}
+  .cand b{font-size:18px}
+  .cand .cand-progress-row b{font-size:inherit}
+  .se-input,.se-select,.se-textarea{font-size:16px}
+}
