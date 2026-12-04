@@ -1178,7 +1178,7 @@ function edStat(label, value) {
           '<div class="ed-edito">' + paragraphes((bm.editorial && bm.editorial.texte) || bm.description) + '</div>' + aime(bm) + lienBien(bm) });
     }
     // Articles rédigés par Célia (marché immobilier, conseils vendeur), du plus récent au plus ancien.
-    const redac = (g.articles || []).map((a) => ({ slug: a.slug, kicker: a.kicker, titre: a.titre, chapo: a.chapo, image: a.image, rubrique: a.rubrique,
+    const redac = (g.articles || []).map((a) => ({ slug: a.slug, kicker: a.kicker, titre: a.titre, chapo: a.chapo, image: a.image,
       corps: '<p class="se-hint">' + (a.date ? new Date(a.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' : '') + 'Rédigé par Célia, l’assistante de l’agence, à partir de sources publiques.</p>' +
         '<div class="ed-edito">' + paragraphes(a.texte) + '</div>' +
         ((a.sources || []).length ? '<div class="ed-gz-sources"><span class="ed-kicker">Sources</span><ul>' + a.sources.map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener nofollow">' + esc(x.titre) + '</a></li>').join('') + '</ul></div>' : '') +
@@ -1325,27 +1325,14 @@ function edStat(label, value) {
           '<div class="ed-gz-article-photo">' + cadre(art.image, '') + '</div>' +
           '<div class="ed-gz-article-corps">' + art.corps + '</div>' +
         '</article>' +
-        (autres.length ? '<section class="gz-autres"><span class="ed-kicker">À lire aussi</span><div class="gz-grille">' + autres.slice(0, 3).map(carteArticle).join('') + '</div></section>' : '');
+        (autres.length ? '<section class="ed-gz-autres"><span class="ed-kicker">À lire aussi</span><div class="ed-gz-sommaire">' + autres.slice(0, 3).map(carteArticle).join('') + '</div></section>' : '');
     }
-    // Sommaire : une seule une (photo au nombre d'or + titre fin), puis les
-    // articles en grille (en liste sur téléphone). Le chiffre utile est écrit sous le titre, pas sur la photo.
-    const une = arts[0];
-    return '<header class="gz-tete"><h1 class="gz-titre">La Gazette</h1><span class="ed-kicker">Le magazine du club' + (g.numero ? ' · ' + esc(g.numero) : '') + '</span></header>' +
-      '<div class="gz-corps" data-onglet="tout">' +
-        (une ? '<a class="gz-une" href="#/gazette/' + une.slug + '"><span class="gz-une-photo">' + cadre(une.image, '') + '</span>' +
-          '<span class="gz-une-txt"><span class="ed-kicker">' + esc(une.kicker) + '</span><span class="gz-une-titre">' + esc(une.titre) + '</span>' +
-          '<span class="gz-faits">' + une.chapo.replace(/</g, '&lt;') + '</span><span class="gz-lire">Lire l’article →</span></span></a>' : '') +
-        '<div class="gz-grille">' + arts.map(carteArticle).join('') + '</div>' +
-      '</div>';
-  }
-  function rubriqueArticle(a) {
-    if (a.rubrique === 'marche') return 'marche';
-    if (a.rubrique === 'conseil' || ['booster-ma-vente', 'mot-du-mois', 'portrait'].indexOf(a.slug) > -1) return 'conseils';
-    return 'biens';
+    return '<header class="ed-gz-tete"><span class="ed-kicker">Le magazine du club · ' + esc(g.numero || '') + '</span><h1 class="ed-gz-titre">La Gazette</h1><p class="ed-sub">Les biens qui font parler le club, les chiffres du mois, et nos conseils pour vendre mieux.</p></header>' +
+      '<div class="ed-gz-sommaire">' + arts.map(carteArticle).join('') + '</div>';
   }
   function carteArticle(a) {
-    return '<a class="gz-carte" data-r="' + rubriqueArticle(a) + '" href="#/gazette/' + a.slug + '"><span class="gz-carte-photo">' + cadre(a.image, '') + '</span>' +
-      '<span class="gz-carte-txt"><span class="ed-kicker">' + esc(a.kicker) + '</span><span class="gz-carte-titre">' + esc(a.titre) + '</span><span class="gz-faits">' + a.chapo.replace(/</g, '&lt;') + '</span></span></a>';
+    return '<a class="ed-gz-carte" href="#/gazette/' + a.slug + '"><span class="ed-gz-carte-photo">' + cadre(a.image, '') + '</span>' +
+      '<span class="ed-kicker">' + esc(a.kicker) + '</span><b>' + esc(a.titre) + '</b><span class="ed-gz-carte-chapo">' + a.chapo.replace(/</g, '&lt;') + '</span></a>';
   }
 
   // ---- Visite virtuelle (côté membre) ----
@@ -1489,7 +1476,7 @@ function edStat(label, value) {
     if (!l) {
       const ob = (state.membre && state.membre.onboarding) || {};
       const proposer = state.session && state.membre && !m && ob.bienvenue && state.__tour == null && !modal && !state.__musiqueIgnoree;
-      racine.innerHTML = proposer ? '<div class="ed-musique-invite"><button type="button" class="ed-musique-note" data-act="musique-ouvrir" aria-label="Naviguer en musique">♪</button><span><b>Naviguer en musique ?</b><small>Jazz, piano, lounge… ou votre playlist</small></span>' +
+      racine.innerHTML = proposer ? '<div class="ed-musique-invite"><span class="ed-musique-note">♪</span><span><b>Naviguer en musique ?</b><small>Jazz, piano, lounge… ou votre playlist</small></span>' +
         '<button type="button" class="se-btn sm" data-act="musique-ouvrir">Choisir</button><button type="button" class="ed-musique-x" data-act="musique-non" aria-label="Non merci">×</button></div>' : '';
       return;
     }
