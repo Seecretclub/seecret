@@ -1,0 +1,20 @@
+/* CRM au nombre d'or : menu de 233 px (Fibonacci), tableau de bord en 1 / 1,618,
+   espacements Fibonacci. Seule la mise en page change, pas les fonctions. */
+:root{--se-side:233px}
+@media (min-width:821px){
+  .se-view{padding-inline:55px}
+  .se-view:has(> .se-journee-section){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.618fr);column-gap:55px;align-items:end}
+  .se-view:has(> .se-journee-section) > *{grid-column:1 / -1;min-width:0}
+  .se-view:has(> .se-journee-section) > .se-view-head{grid-column:1;margin:0}
+  .se-view:has(> .se-journee-section) > .se-alertes{grid-column:2;margin:0}
+  .se-view:has(> .se-journee-section) > .se-journee-filtres{margin-top:34px}
+  .se-view-head h1{font-size:41.9px}
+}
+@media (min-width:821px){
+  .se-side .se-grps a,.se-side .se-grps button,.se-side .se-nav a{font-size:13.35px}
+  .se-view-head h1{font-size:32.9px}
+}
+@media (min-width:821px){
+  .se-grp-sous{padding-left:21px}
+  .se-grp-sous a{padding:8px 8px;font-size:13.35px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
