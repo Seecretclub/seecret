@@ -2973,6 +2973,72 @@ app.delete('/api/gazette/articles/:id', requireAdmin, (req, res) => {
   writeDb(db);
   res.json({ ok: true });
 });
+// Photos élargies par l'IA pour le bandeau pleine page de l'espace membre :
+// Gemini prolonge la photo sur les côtés (format 21:9) au lieu de la recadrer.
+// Tant que la version élargie n'est pas prête (ou sans clé), la photo
+// d'origine est servie : rien ne casse.
+const PHOTOS_LARGES_DIR = path.join(DATA_DIR, 'photos-larges');
+const GEMINI_MODEL_IMAGE = process.env.GEMINI_MODEL_IMAGE || 'gemini-2.5-flash-image';
+const photosLargesEnCours = new Map();
+function photoLocalePublique(src) {
+  let m = /^assets\/img\/([\w.-]+\.(?:jpe?g|png|webp))$/i.exec(src);
+  if (m) return path.join(__dirname, 'assets', 'img', m[1]);
+  m = /^\/uploads\/([\w.-]+\.(?:jpe?g|png|webp))$/i.exec(src);
+  if (!m) return null;
+  // Jamais une pièce privée (identité, financement, titre de propriété).
+  const db = readDb();
+  const prive = db.leads.some((l) => (l.documents || []).some((d) => d.fichier === src)) || (db.piecesEnAttente || []).some((x) => x.fichier === src);
+  return prive ? null : path.join(UPLOADS_DIR, m[1]);
+}
+async function elargirPhoto(fichier, cible) {
+  const ext = path.extname(fichier).toLowerCase();
+  const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  const consigne = 'Outpaint this interior photograph to a wide 21:9 panoramic frame. Keep the original photo exactly as it is in the center: do not change, retouch or crop it. ' +
+    'Extend the room naturally to the left and right (walls, floor, windows, light, furniture) in the same photographic style, perspective and colours. No people, no text, no logo, no watermark.';
+  const resp = await fetch(GEMINI_API_BASE + '/v1beta/models/' + encodeURIComponent(GEMINI_MODEL_IMAGE) + ':generateContent', {
+    method: 'POST', signal: AbortSignal.timeout(120000),
+    headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: fs.readFileSync(fichier).toString('base64') } }, { text: consigne }] }],
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '21:9' } }
+    })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error((data && data.error && data.error.message) || ('Gemini ' + resp.status));
+  const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+  const img = parts.map((x) => x.inlineData || x.inline_data).find((x) => x && x.data);
+  if (!img) throw new Error('Gemini n’a pas renvoyé d’image');
+  fs.mkdirSync(PHOTOS_LARGES_DIR, { recursive: true });
+  // Gemini renvoie souvent un PNG de plusieurs Mo : on le recompresse en JPEG.
+  let sortie = Buffer.from(img.data, 'base64');
+  try { sortie = await require('sharp')(sortie).resize({ width: 2560, withoutEnlargement: true }).jpeg({ quality: 82, mozjpeg: true }).toBuffer(); } catch (e) { /* on garde l'original */ }
+  fs.writeFileSync(cible + '.tmp', sortie);
+  fs.renameSync(cible + '.tmp', cible);
+}
+app.get('/api/photo-large', (req, res) => {
+  const src = String(req.query.src || '');
+  const fichier = photoLocalePublique(src);
+  if (!fichier || !fs.existsSync(fichier)) return res.status(404).send('Introuvable');
+  const origine = src.charAt(0) === '/' ? src : '/' + src;
+  const cle = sha256(src + ':' + fs.statSync(fichier).size).slice(0, 32);
+  const cible = path.join(PHOTOS_LARGES_DIR, cle + '.img');
+  if (fs.existsSync(cible)) {
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.type(fs.readFileSync(cible).slice(0, 4).toString('hex') === '89504e47' ? 'png' : 'jpeg');
+    return res.sendFile(cible);
+  }
+  const echec = cible + '.echec';
+  const echecRecent = fs.existsSync(echec) && Date.now() - fs.statSync(echec).mtimeMs < 24 * 3600e3;
+  if (GEMINI_API_KEY && !echecRecent && !photosLargesEnCours.has(cle) && photosLargesEnCours.size < 2) {
+    photosLargesEnCours.set(cle, elargirPhoto(fichier, cible)
+      .then(() => { try { fs.unlinkSync(echec); } catch (e) { /* rien */ } })
+      .catch((e) => { console.warn('[photo large]', src, e.message); try { fs.mkdirSync(PHOTOS_LARGES_DIR, { recursive: true }); fs.writeFileSync(echec, String(e.message)); } catch (x) { /* rien */ } })
+      .finally(() => photosLargesEnCours.delete(cle)));
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.redirect(302, origine);
+});
+
 app.get('/api/gazette', requireAuth, (req, res) => {
   const db = req.db;
   const g = db.gazette || {};

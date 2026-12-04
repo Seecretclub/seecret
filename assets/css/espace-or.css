@@ -10,20 +10,9 @@
   .ed-main:has(> .ed-une) > .ed-une{margin-top:21px}
   .ed-main:has(> .ed-une) > .ed-mien{margin-top:21px}
   .ed-une,.ed-une .ed-une-slide{border-radius:21px}
-  /* Bandeau de la Gazette en pleine page sans déformer la photo : la photo
-     garde le rectangle d'or sur 61,8 % de la largeur, le texte à côté (38,2 %) */
-  .ed-une{aspect-ratio:auto;max-height:none;height:calc((100vw - 110px) * .618 / 1.618);background:var(--color-surface);border:1px solid var(--color-stroke-faint)}
-  .ed-une-slide{color:var(--color-ink)}
-  .ed-une-slide > :first-child{position:absolute!important;inset:0 38.2% 0 0!important;width:auto!important;height:auto!important;aspect-ratio:auto!important;border-radius:0!important}
-  .ed-une-voile{display:none}
-  .ed-une-txt{left:calc(61.8% + 55px);right:55px;bottom:auto;top:50%;transform:translateY(-50%);max-width:none}
-  .ed-une-marque{color:var(--color-graphite)}
-  .ed-une-chapo{color:var(--color-graphite);-webkit-line-clamp:3}
-  .ed-une-lire{background:var(--color-button-ink)!important;color:#fff!important}
-  .ed-une-nav.next{left:calc(61.8% - 56px);right:auto}
-  .ed-une-points{left:calc(61.8% + 55px);right:55px}
-  .ed-une-points button{color:var(--color-graphite);border-top-color:var(--color-stroke)}
-  .ed-une-points button.on{color:var(--color-ink);border-top-color:var(--color-ink)}
+  /* Bandeau de la Gazette en pleine page, au format des photos complétées par l'IA (21:9) */
+  .ed-une{aspect-ratio:21/9;max-height:61.8vh}
+  .ed-une .ed-ph img{object-fit:cover!important}
   /* Grille des biens : cartes régulières au rectangle d'or, autant de
      colonnes que l'écran en permet (photos jamais agrandies à l'excès) */
   .ed-grid{grid-template-columns:repeat(auto-fill,minmax(377px,1fr));gap:55px 34px}
