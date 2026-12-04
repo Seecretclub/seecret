@@ -10,7 +10,7 @@
   .ed-main:has(> .ed-une) > .ed-une{margin-top:21px}
   .ed-main:has(> .ed-une) > .ed-mien{margin-top:21px}
   .ed-une,.ed-une .ed-une-slide{border-radius:21px}
-  /* Bandeau de la Gazette en pleine page, au format des photos complétées par l'IA (21:9) */
+  /* Bandeau de la Gazette en pleine page : la photo couvre toute la largeur */
   .ed-une{aspect-ratio:21/9;max-height:61.8vh}
   .ed-une .ed-ph img{object-fit:cover!important}
   /* Grille des biens : cartes régulières au rectangle d'or, autant de

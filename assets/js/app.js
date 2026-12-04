@@ -1310,18 +1310,12 @@ function edStat(label, value) {
 
   // La une : bandeau de l'accueil, articles qui défilent seuls (pause au
   // survol), flèches, points et glissé du doigt ; un clic ouvre l'article.
-  // Sur ordinateur, le bandeau est en pleine page : la photo est complétée
-  // sur les côtés par l'IA (format 21:9) plutôt qu'étirée ou recadrée.
-  function photoLarge(src) {
-    if (!src || window.innerWidth < 821 || !/^(assets\/img\/|\/uploads\/)[\w.-]+\.(jpe?g|png|webp)$/i.test(src)) return src;
-    return '/api/photo-large?src=' + encodeURIComponent(src);
-  }
   function gazetteUne() {
     const arts = articlesGazette().slice(0, 7);
     if (!arts.length) return '';
     return '<section class="ed-une" data-une aria-roledescription="carrousel" aria-label="La Gazette du club">' +
       arts.map((a, i) => '<a class="ed-une-slide' + (i === 0 ? ' on' : '') + '" href="' + (a.lienDirect || '#/gazette/' + a.slug) + '" aria-hidden="' + (i === 0 ? 'false' : 'true') + '"' + (i === 0 ? '' : ' tabindex="-1"') + '>' +
-        cadre(photoLarge(a.image), '') + '<span class="ed-une-voile"></span>' +
+        cadre(a.image, '') + '<span class="ed-une-voile"></span>' +
         '<span class="ed-une-txt"><span class="ed-une-marque">' + (a.lienDirect ? '' : 'La Gazette · ') + esc(a.kicker) + '</span>' +
           '<span class="ed-une-titre">' + esc(a.titre) + '</span>' +
           '<span class="ed-une-chapo">' + a.chapo.replace(/</g, '&lt;') + '</span>' +
