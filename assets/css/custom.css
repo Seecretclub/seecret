@@ -119,3 +119,7 @@ main button[aria-pressed="true"] > span[aria-hidden="true"]::after {
 .fleche-suite:hover { color: #fff; }
 @keyframes fleche-suite { 0%, 100% { transform: translateY(0); opacity: .7; } 50% { transform: translateY(5px); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .fleche-suite { animation: none; } }
+
+/* Zones d'écriture : jamais de contour bleu du navigateur, la même teinte que
+   le site, juste un peu plus foncée quand on écrit. */
+input:focus,textarea:focus,select:focus,[contenteditable]:focus,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none!important;border-color:rgba(20,18,16,.38)!important;box-shadow:0 0 0 3px rgba(20,18,16,.06)!important}
