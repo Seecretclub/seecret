@@ -93,7 +93,9 @@
       // Mise à l'échelle par transform (et non zoom, que Safari sur iPhone
       // applique différemment : l'immeuble y restait en pleine taille).
       immeuble.style.transform = ''; immeuble.style.width = ''; immeuble.style.margin = '';
-      var w = immeuble.offsetWidth, h = immeuble.offsetHeight; if (!h || !w) return;
+      var w = immeuble.offsetWidth, h = immeuble.offsetHeight;
+      // Mise en page pas encore prête (retour depuis une autre page, cache du navigateur) : on réessaie.
+      if (!h || !w) { requestAnimationFrame(ajuster); return; }
       var tel = window.innerWidth <= 820;
       var dispo = tel ? window.innerHeight * 0.5 : (window.innerHeight - 72) * 0.854;
       var z = Math.min(1, Math.max(0.15, dispo / h));
@@ -110,6 +112,15 @@
     };
     ajuster();
     window.addEventListener('resize', ajuster);
+    // Retour sur l'accueil depuis le CRM ou la plateforme (bouton précédent, lien,
+    // page gardée en cache par Safari) : on recalcule la taille de l'immeuble et
+    // l'étape affichée, une fois la page vraiment prête.
+    var rafraichir = function () { ajuster(); if (typeof lire === 'function') lire(); };
+    window.addEventListener('pageshow', rafraichir);
+    window.addEventListener('load', rafraichir);
+    try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(rafraichir); } catch (e) { /* rien */ }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) rafraichir(); });
+    if ('ResizeObserver' in window) { var dernierL = 0; new ResizeObserver(function (en) { var l = Math.round(en[0].contentRect.width); if (l !== dernierL) { dernierL = l; ajuster(); } }).observe(document.querySelector('.ac .colle')); }
     // L'étape suit le défilement : le paragraphe au milieu de l'écran allume
     // ses fenêtres (l'immeuble reste fixe à côté).
     // Le paragraphe le plus proche de la ligne de lecture donne l'étape
