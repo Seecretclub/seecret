@@ -256,7 +256,8 @@
   .ed-chat-saisie { display: flex; gap: 8px; align-items: flex-end; padding: 10px; border-top: 1px solid var(--color-stroke-faint); background: var(--color-surface); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
   .ed-chat-saisie textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 16px; line-height: 1.4; max-height: 120px; padding: 9px 12px; border: 1px solid var(--color-stroke); border-radius: 14px; background: var(--color-paper); color: var(--color-ink); field-sizing: content; }
   @media (max-width: 640px) {
-    .ed-chat { inset: 0; bottom: auto; width: 100%; height: 100%; border-radius: 0; border: 0; }
+    .ed-chat { inset: 0; bottom: auto; width: 100%; height: 100%; border-radius: 0; border: 0; box-shadow: 0 0 0 100vh var(--color-paper); }
+    .ed-chat-fil { -webkit-overflow-scrolling: touch; }
     /* Discussion ouverte : la page derrière ne défile plus */
     html.ed-chat-ouvert, html.ed-chat-ouvert body { overflow: hidden; overscroll-behavior: none; }
     .ed-chat-fil { overscroll-behavior: contain; }

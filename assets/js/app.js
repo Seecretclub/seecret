@@ -1648,6 +1648,20 @@ function edStat(label, value) {
     window.visualViewport.addEventListener('resize', caleChat);
     window.visualViewport.addEventListener('scroll', caleChat);
   }
+  // Sur iPhone, glisser le doigt sur la discussion faisait bouger tout l'écran
+  // (Safari déplace la zone visible au-dessus du clavier). Discussion ouverte,
+  // seul le fil des messages défile, et seulement s'il a de quoi défiler.
+  let chatToucheY = 0;
+  document.addEventListener('touchstart', (e) => { if (e.touches[0]) chatToucheY = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!state.__chatOuvert || window.innerWidth > 760 || !e.touches[0]) return;
+    if (!document.querySelector('#chat-root .ed-chat')) return;
+    const fil = e.target.closest && e.target.closest('#chat-root [data-chat-fil]');
+    const dy = e.touches[0].clientY - chatToucheY;
+    const bloque = !fil || fil.scrollHeight <= fil.clientHeight + 1 ||
+      (dy > 0 && fil.scrollTop <= 0) || (dy < 0 && fil.scrollTop + fil.clientHeight >= fil.scrollHeight - 1);
+    if (bloque && e.cancelable) e.preventDefault();
+  }, { passive: false });
   // Le clavier d'iPhone s'ouvre en glissant : on recale pendant l'animation.
   document.addEventListener('focusin', (e) => {
     if (!e.target.closest || !e.target.closest('#chat-root .ed-chat')) return;
