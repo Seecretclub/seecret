@@ -1580,6 +1580,8 @@ function edStat(label, value) {
     const nonLus = (state.journal && state.journal.messagesNonLus) || 0;
     const agent = (state.chat && state.chat.agent && state.chat.agent.nom) || (state.journal && state.journal.agent && state.journal.agent.nom) || 'Votre agent';
     if (!state.__chatOuvert) {
+      document.documentElement.classList.remove('ed-chat-ouvert');
+      figerPage(false);
       racine.innerHTML = '<button type="button" class="ed-chat-bouton" data-act="chat-ouvrir" aria-label="Écrire à mon agent">' +
         '<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/></svg>' +
         '<span>Mon agent</span>' + (nonLus ? '<i>' + nonLus + '</i>' : '') + '</button>';
@@ -1605,7 +1607,56 @@ function edStat(label, value) {
     if (avaitFocus || state.__chatFocus) { ta.focus(); state.__chatFocus = false; }
     const fil = racine.querySelector('[data-chat-fil]');
     fil.scrollTop = fil.scrollHeight;
+    caleChat();
   }
+  // Téléphone : quand le clavier s'ouvre, la fenêtre de discussion se cale sur
+  // la partie visible de l'écran (au-dessus du clavier) avec les derniers
+  // messages juste au-dessus de la saisie, et la page derrière ne bouge plus.
+  // Sur iPhone, « overflow: hidden » ne suffit pas : quand le clavier s'ouvre,
+  // Safari fait défiler toute la page derrière. On fige donc la page à sa
+  // position (position: fixed) tant que la discussion est ouverte, puis on la
+  // remet exactement où elle était à la fermeture.
+  let chatPageY = null;
+  function figerPage(oui) {
+    const b = document.body;
+    if (oui && chatPageY === null) {
+      chatPageY = window.scrollY || 0;
+      b.style.position = 'fixed'; b.style.top = -chatPageY + 'px'; b.style.left = '0'; b.style.right = '0'; b.style.width = '100%';
+    } else if (!oui && chatPageY !== null) {
+      const y = chatPageY; chatPageY = null;
+      b.style.position = ''; b.style.top = ''; b.style.left = ''; b.style.right = ''; b.style.width = '';
+      window.scrollTo(0, y);
+    }
+  }
+  function caleChat() {
+    const ouvert = !!state.__chatOuvert && !!document.querySelector('#chat-root .ed-chat');
+    document.documentElement.classList.toggle('ed-chat-ouvert', ouvert);
+    const tel = window.innerWidth <= 760;
+    figerPage(ouvert && tel);
+    const boite = document.querySelector('#chat-root .ed-chat');
+    if (!boite) return;
+    const vv = window.visualViewport;
+    if (!vv || !tel) { boite.style.removeProperty('top'); boite.style.removeProperty('height'); return; }
+    // La fenêtre occupe exactement la partie visible au-dessus du clavier :
+    // en-tête en haut, derniers messages juste au-dessus de la saisie.
+    boite.style.top = Math.max(0, vv.offsetTop) + 'px';
+    boite.style.height = Math.round(vv.height) + 'px';
+    const fil = boite.querySelector('[data-chat-fil]');
+    if (fil) fil.scrollTop = fil.scrollHeight;
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', caleChat);
+    window.visualViewport.addEventListener('scroll', caleChat);
+  }
+  // Le clavier d'iPhone s'ouvre en glissant : on recale pendant l'animation.
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.closest || !e.target.closest('#chat-root .ed-chat')) return;
+    [0, 144, 377, 610].forEach((t) => setTimeout(caleChat, t));
+  });
+  document.addEventListener('focusout', (e) => {
+    if (!e.target.closest || !e.target.closest('#chat-root .ed-chat')) return;
+    [144, 377].forEach((t) => setTimeout(caleChat, t));
+  });
   async function chargerChat() {
     try {
       state.chat = await API.get('/api/mes-messages');
