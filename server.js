@@ -3130,16 +3130,22 @@ app.get('/api/admin/base', requireAdmin, (req, res) => {
 function bienSurPlateforme(b) { return !!b && !b.archive && b.surSeecret !== false && b.validation === 'valide' && (b.statut === 'avant-premiere' || b.statut === 'ouvert'); }
 // Agent qui suit le membre : l'agent attribué dans le CRM (agentId, ou
 // l'agent qui l'a créé), sinon l'agent par défaut de l'agence.
+// Seul un vrai membre de l'équipe peut être présenté comme « votre agent » :
+// jamais un agent de démonstration ni un nom saisi à la main sur un bien qui ne
+// correspond à personne dans l'équipe (sinon : l'agent par défaut).
+function agentReel(db, a) { return a && !a.demo && !a.archive && ROLES_STAFF.indexOf(roleOf(a)) > -1; }
 function agentAttribue(db, lead) {
   const id = lead && (lead.agentId || lead.creePar);
-  const a = id ? db.leads.find((l) => l.id === id && ROLES_STAFF.indexOf(roleOf(l)) > -1) : null;
+  const a = id ? db.leads.find((l) => l.id === id && agentReel(db, l)) : null;
   return a || null;
 }
 function agentDuMembre(db, lead) {
   const a = agentAttribue(db, lead);
   if (a) return { nom: nomComplet(a) || DEFAULT_AGENT_NOM };
   const mien = db.biens.find((b) => b.leadId === lead.id);
-  return { nom: (mien && mien.agent) || DEFAULT_AGENT_NOM };
+  const nomBien = String((mien && mien.agent) || '').trim().toLowerCase();
+  const equipe = nomBien ? db.leads.find((l) => agentReel(db, l) && String(nomComplet(l) || '').trim().toLowerCase() === nomBien) : null;
+  return { nom: (equipe && nomComplet(equipe)) || DEFAULT_AGENT_NOM };
 }
 app.get('/api/mon-journal', requireAuth, (req, res) => {
   const db = req.db;
