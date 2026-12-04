@@ -239,15 +239,20 @@
   .ed-chat-tete small { font-size: 12px; color: var(--color-taupe); }
   .ed-chat-fermer { width: 34px; height: 34px; border-radius: 999px; border: 0; background: var(--color-sand); font-size: 20px; line-height: 1; cursor: pointer; color: var(--color-ink); }
   .ed-chat-fil { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  /* Comme une messagerie : les derniers messages restent collés au-dessus de la saisie */
+  .ed-chat-fil > .ed-msg:first-child { margin-top: auto; }
   .ed-chat-vide { margin: auto 0; text-align: center; font-size: 13.5px; color: var(--color-graphite); line-height: 1.55; padding: 0 10px; }
   .ed-msg { max-width: 82%; padding: 9px 12px; border-radius: 16px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
   .ed-msg time { display: block; font-size: 10.5px; opacity: .6; margin-top: 3px; }
   .ed-msg.agent { align-self: flex-start; background: var(--color-surface); border: 1px solid var(--color-stroke-faint); border-bottom-left-radius: 6px; }
-  .ed-msg.moi { align-self: flex-end; background: var(--color-button-ink); color: #fff; border-bottom-right-radius: 6px; }
+  .ed-msg.moi { align-self: flex-end; background: #ebe6f7; color: #241d33; border-bottom-right-radius: 6px; }
   .ed-chat-saisie { display: flex; gap: 8px; align-items: flex-end; padding: 10px; border-top: 1px solid var(--color-stroke-faint); background: var(--color-surface); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
   .ed-chat-saisie textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 16px; line-height: 1.4; max-height: 120px; padding: 9px 12px; border: 1px solid var(--color-stroke); border-radius: 14px; background: var(--color-paper); color: var(--color-ink); field-sizing: content; }
   @media (max-width: 640px) {
-    .ed-chat { inset: 0; width: 100%; height: 100%; border-radius: 0; border: 0; }
+    .ed-chat { inset: 0; bottom: auto; width: 100%; height: 100%; border-radius: 0; border: 0; }
+    /* Discussion ouverte : la page derrière ne défile plus */
+    html.ed-chat-ouvert, html.ed-chat-ouvert body { overflow: hidden; overscroll-behavior: none; }
+    .ed-chat-fil { overscroll-behavior: contain; }
     .ed-chat-tete { padding-top: calc(14px + env(safe-area-inset-top, 0px)); }
     .ed-chat-bouton span { display: none; }
     .ed-chat-bouton { padding: 14px; }
