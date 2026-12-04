@@ -1785,31 +1785,13 @@ function edStat(label, value) {
           '<label class="se-btn ghost sm" style="margin:0;cursor:pointer">' + ICONS.plus + ' Ajouter des photos<input type="file" accept="image/*" multiple hidden data-photos/></label>' +
         '</div><p class="se-hint" style="margin:8px 0 0">Minimum 3 photos. Faites glisser une photo pour la déplacer (appui long sur téléphone) ; la première est la photo principale.</p>';
 
-    return edHead('Mon bien', esc(b.titre || 'Votre bien'), '') +
-      '<div class="mb-grille">' +
-        '<div class="mb-photo">' +
-          '<div class="ed-gallery"><div class="ed-gallery-main ed-card-photo" data-slides="' + photos.length + '" data-galerie>' +
-            (photos.length ? photos.map((src, i) => cadre(src, 'ed-slide' + (i === 0 ? ' on' : ''))).join('') : '<div style="display:grid;place-items:center;height:100%;color:var(--color-taupe);font-size:13px">Aucune photo pour l’instant</div>') +
-            (photos.length > 1 ? '<span class="ed-slide-compte">1 / ' + photos.length + '</span>' : '') +
-          '</div></div>' +
-        '</div>' +
-        '<div class="mb-cote">' +
-          '<section class="ed-panel mb-statut"><span class="ed-kicker">Statut de mon bien</span>' + statutHtml + '</section>' +
-          '<section class="ed-panel mb-fiche">' +
-            '<div class="mb-prix"><b>' + (b.prix ? euro(b.prix) : '—') + '</b><span>prix net vendeur</span></div>' + ligneHaiProprio(b) +
-            infosHtml +
-            '<div class="mb-actions">' +
-              '<button type="button" class="se-btn sm" data-act="mb-modifier">Demander une modification</button>' +
-              '<button type="button" class="se-btn ghost sm" data-act="chat-ouvrir">Parler à mon agent</button>' +
-              (enLigne ? '<a class="se-btn ghost sm" href="#/bien/' + esc(b.id) + '">Voir ma fiche</a>' : '') +
-            '</div>' +
-          '</section>' +
-        '</div>' +
-      '</div>' +
-      chiffresHtml +
-      '<details class="ed-panel mb-plier" id="mb-modif"' + (state.__mbModifOuvert ? ' open' : '') + '><summary>Demander une modification</summary>' +
-        '<form data-form="mon-bien">' +
-          '<p class="se-hint" style="margin:0 0 13px">Changez ce qui doit l’être : votre agent valide avant que ce soit visible des membres.</p>' +
+    // Fiche : soit les infos (lecture), soit le formulaire de demande de
+    // modification, au même endroit (on modifie là où on lit).
+    const edition = !!state.__mbEdition;
+    const ficheHtml = edition
+      ? '<form class="ed-panel mb-fiche" data-form="mon-bien">' +
+          '<div class="mb-fiche-tete"><span class="ed-kicker">Demander une modification</span><button type="button" class="mb-lien" data-act="mb-modifier-fermer">Annuler</button></div>' +
+          '<p class="se-hint" style="margin:0">Changez ce qui doit l’être : votre agent valide avant que ce soit visible des membres.</p>' +
           '<div class="se-form-grid">' +
             '<div class="se-field full"><label>Titre de l’annonce</label><input class="se-input" name="titre" value="' + esc(b.titre || '') + '"/></div>' +
             '<div class="se-field"><label>Prix net vendeur (€)</label><input class="se-input" name="prix" type="number" value="' + esc(b.prix || '') + '"/></div>' +
@@ -1818,13 +1800,35 @@ function edStat(label, value) {
             '<div class="se-field"><label>Chambres</label><input class="se-input" name="chambres" type="number" value="' + esc(b.chambres || '') + '"/></div>' +
             '<div class="se-field"><label>Étage</label><input class="se-input" name="etage" value="' + esc(b.etage == null ? '' : b.etage) + '"/></div>' +
             '<div class="se-field full"><label>Adresse</label><input class="se-input" name="adresse" value="' + esc(adresse) + '"/></div>' +
-            '<div class="se-field full"><label>Description</label><textarea class="se-textarea" name="description" style="min-height:110px">' + esc(b.description || '') + '</textarea></div>' +
-            '<div class="se-field full"><label>Ce que vous aimez le plus dans votre bien</label><textarea class="se-textarea" name="coupDeCoeur" maxlength="280" style="min-height:70px" placeholder="La lumière du matin dans le salon, le calme de la cour…">' + esc(b.coupDeCoeur || '') + '</textarea></div>' +
+            '<div class="se-field full"><label>Description</label><textarea class="se-textarea" name="description" style="min-height:89px">' + esc(b.description || '') + '</textarea></div>' +
+            '<div class="se-field full"><label>Ce que vous aimez le plus dans votre bien</label><textarea class="se-textarea" name="coupDeCoeur" maxlength="280" style="min-height:55px" placeholder="La lumière du matin dans le salon, le calme de la cour…">' + esc(b.coupDeCoeur || '') + '</textarea></div>' +
           '</div>' +
-          '<button class="se-btn block" type="submit" style="margin-top:13px">Envoyer la demande</button>' +
-        '</form>' +
-      '</details>' +
-      '<details class="ed-panel mb-plier"><summary>Mes photos (' + photos.length + ')</summary>' + photosHtml + '</details>';
+          '<button class="se-btn block" type="submit">Envoyer la demande à mon agent</button>' +
+        '</form>'
+      : '<section class="ed-panel mb-fiche">' +
+          '<div class="mb-fiche-tete"><span class="ed-kicker">Mon annonce</span></div>' +
+          '<div class="mb-prix"><b>' + (b.prix ? euro(b.prix) : '—') + '</b><span>prix net vendeur</span></div>' + ligneHaiProprio(b) +
+          infosHtml +
+          '<div class="mb-actions">' +
+            '<button type="button" class="se-btn block" data-act="mb-modifier">Demander une modification</button>' +
+            '<button type="button" class="se-btn ghost block" data-act="chat-ouvrir">Parler à mon agent</button>' +
+            (enLigne ? '<a class="mb-lien" href="#/bien/' + esc(b.id) + '">Voir ma fiche comme les membres →</a>' : '') +
+          '</div>' +
+        '</section>';
+
+    return edHead('Mon bien', esc(b.titre || 'Votre bien'), '') +
+      '<div class="mb-page">' +
+        '<section class="ed-panel mb-statut"><div class="mb-statut-tete"><span class="ed-kicker">Statut de mon bien</span></div>' + statutHtml + '</section>' +
+        '<div class="mb-photo">' +
+          '<div class="ed-gallery"><div class="ed-gallery-main ed-card-photo" data-slides="' + photos.length + '" data-galerie>' +
+            (photos.length ? photos.map((src, i) => cadre(src, 'ed-slide' + (i === 0 ? ' on' : ''))).join('') : '<div style="display:grid;place-items:center;height:100%;color:var(--color-taupe);font-size:13px">Aucune photo pour l’instant</div>') +
+            (photos.length > 1 ? '<span class="ed-slide-compte">1 / ' + photos.length + '</span>' : '') +
+          '</div></div>' +
+          '<details class="mb-plier"><summary>Gérer mes photos (' + photos.length + ')</summary>' + photosHtml + '</details>' +
+        '</div>' +
+        ficheHtml +
+        chiffresHtml +
+      '</div>';
   }
 
   // Sélection privée préparée par l'agent : son mot, puis les biens choisis.
@@ -2943,10 +2947,10 @@ function edStat(label, value) {
       } catch (e) { toast(e.message, 'warn'); }
     },
     'mb-modifier': () => {
-      const d = document.getElementById('mb-modif'); if (!d) return;
-      d.open = true; state.__mbModifOuvert = true;
-      d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      state.__mbEdition = true; render();
+      const f = document.querySelector('.mb-fiche'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
+    'mb-modifier-fermer': () => { state.__mbEdition = false; render(); },
     'adhesion-envoyer': async () => {
       try {
         await API.send('POST', '/api/adhesion/submit', {});
@@ -3447,7 +3451,8 @@ function edStat(label, value) {
           description: String(data.get('description') || ''),
           coupDeCoeur: String(data.get('coupDeCoeur') || '')
         });
-        toast('Votre demande de modification a été envoyée à l’agence pour validation.', 'ok');
+        state.__mbEdition = false; render();
+        toast('Votre demande de modification a été envoyée à votre agent pour validation.', 'ok');
       } catch (err) { toast(err.message || 'Envoi impossible.', 'warn'); }
       return;
     }
