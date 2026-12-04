@@ -930,12 +930,11 @@ function edStat(label, value) {
       'Les biens du club, visibles nulle part ailleurs.') +
       (gazetteUne() || (plusSuivis.length ? edHero(plusSuivis) : '')) +
       (mien
-        ? '<a class="ed-panel ed-mien" data-tour="mon-bien" href="#/mon-bien" style="display:flex;gap:16px;align-items:center;text-decoration:none;color:inherit;margin-bottom:28px">' +
-            (photoOf(mien) ? '<img src="' + photoOf(mien) + '" alt="" style="width:84px;height:64px;object-fit:cover;border-radius:12px;flex:0 0 84px"/>' : '') +
-            '<div style="flex:1;min-width:0"><span class="ed-kicker">Mon bien</span>' +
-            '<div class="ed-card-title" style="font-size:19px">' + esc(mien.titre || 'Mon bien') + '</div>' +
-            '<div style="font-size:13px;color:var(--color-graphite);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">' + badgeCarte(mien, false) + '<span>' + euro(mien.prix) + ' net · ' + ((mien.suiveurs || 0) ? num(mien.suiveurs) + ' membre' + (mien.suiveurs > 1 ? 's le suivent' : ' le suit') : 'pas encore suivi') + '</span></div></div>' +
-            '<span style="font-family:var(--font-serif)">Gérer →</span>' +
+        ? '<a class="ed-panel ed-mien" data-tour="mon-bien" href="#/mon-bien">' +
+            (photoOf(mien) ? '<img src="' + photoOf(mien) + '" alt=""/>' : '') +
+            '<span class="ed-mien-txt"><span class="ed-kicker">Mon bien</span><b>' + esc(mien.titre || 'Mon bien') + '</b></span>' +
+            badgeCarte(mien, false) +
+            '<span class="ed-mien-gerer">Gérer →</span>' +
           '</a>'
         : '<div class="ed-panel" data-tour="mon-bien" style="margin-bottom:28px;background:var(--color-button-ink);color:#fff;border:0">' +
             '<span class="ed-kicker" style="color:rgba(255,255,255,.6)">Adhésion</span>' +
@@ -1716,71 +1715,117 @@ function edStat(label, value) {
       '</div>';
     };
 
-    return edHead('Mon bien', esc(b.titre || 'Votre bien'),
-      (b.type || '') + (b.ville ? ' · ' + b.ville : '') + (b.surface ? ' · ' + num(b.surface) + ' m²' : '') +
-      (b.exterieur && b.exterieur !== 'Aucun' ? ' · ' + esc(b.exterieur) : '')) +
-      journalHtml() +
-      '<div class="ed-detail-grid">' +
-        '<div>' +
-          '<div class="ed-gallery"><div class="ed-gallery-main">' +
-            (photos[0] ? cadre(photos[0], '') : '<div style="display:grid;place-items:center;height:100%;color:var(--color-taupe);font-size:13px">Aucune photo pour l’instant</div>') +
+    // ---- Statut : le bloc le plus important, tout en haut ----
+    const st = b.statut;
+    const enLigne = st === 'avant-premiere' || st === 'ouvert';
+    const quand = b.demandeAt ? ' le ' + esc(dateFR(b.demandeAt)) : '';
+    const choix = (id, titre, sous) => '<div class="mb-choix' + (st === id ? ' on' : '') + (demande === id ? ' attente' : '') + '">' +
+      '<b>' + titre + '</b><span>' + sous + '</span>' +
+      (st === id ? '<em>Statut actuel</em>' : (demande === id ? '<em>Demandé</em>' : '')) + '</div>';
+    let statutHtml;
+    if (enLigne) {
+      statutHtml = '<div class="mb-choix-ligne">' +
+          choix('avant-premiere', 'Avant-première', 'Visible des membres, sans visites. Vous mesurez l’intérêt.') +
+          choix('ouvert', 'Visites ouvertes', 'Les membres peuvent demander à visiter et faire une offre.') +
+        '</div>' +
+        (demande
+          ? '<div class="mb-attente"><span class="mb-point"></span><div><b>Demande envoyée' + quand + '</b><span>' +
+              (demande === 'ouvert' ? 'Passage en visites ouvertes' : 'Retour en avant-première') + ' : en attente de validation par votre agent.</span></div>' +
+              '<button type="button" class="se-btn ghost sm" data-act="visibilite-annuler">Annuler la demande</button></div>'
+          : (st === 'avant-premiere'
+            ? '<button class="se-btn block" type="button" data-act="visibilite" data-id="ouvert">Demander l’ouverture des visites</button>'
+            : '<button class="se-btn ghost block" type="button" data-act="visibilite" data-id="avant-premiere">Revenir en avant-première</button>'));
+    } else if (st === 'brouillon' || st === 'mandat') {
+      const manque = Math.max(0, 3 - photos.length);
+      statutHtml = '<div class="mb-etat"><b>Fiche en préparation</b><span>Complétez-la puis demandez sa mise en ligne : votre agent la vérifie avant qu’elle soit visible des membres.</span></div>' +
+        (manque ? '<p class="se-hint" style="margin:0">Ajoutez encore ' + manque + ' photo' + (manque > 1 ? 's' : '') + ' pour demander la mise en ligne (3 minimum).</p>'
+          : '<button class="se-btn block" type="button" data-act="mon-bien-publier">Demander la mise en ligne</button>');
+    } else if (st === 'a_valider') {
+      statutHtml = '<div class="mb-etat"><b>Vérification en cours</b><span>Votre agent vérifie votre fiche. Dès qu’il la valide, votre bien passe en avant-première.</span></div>';
+    } else {
+      statutHtml = '<div class="mb-etat"><b>' + (st === 'vendu' ? 'Vendu' : 'Suivi par votre agent') + '</b><span>Le suivi de ce statut se fait désormais avec votre agent.</span></div>';
+    }
+
+    // ---- Les chiffres de mon bien, en un seul petit tableau ----
+    const mb = (state.journal && state.journal.monBien) || {};
+    const n = (x) => Number(x) || 0;
+    const R = state.rapport;
+    let lecture = 'Les chiffres se mettent à jour à chaque nouvelle activité.';
+    if (n(mb.offres)) lecture = n(mb.offres) > 1 ? n(mb.offres) + ' offres reçues : votre agent revient vers vous pour en parler.' : 'Une offre reçue : votre agent revient vers vous pour en parler.';
+    else if (n(mb.visitesDemandees)) lecture = 'Des membres veulent visiter : votre agent organise les créneaux avec vous.';
+    else if (st === 'avant-premiere' && n(mb.suiveurs) >= 3 && !demande) lecture = n(mb.suiveurs) + ' membres suivent votre bien : c’est un bon moment pour ouvrir les visites.';
+    else if (st === 'ouvert' && b.ouvertLe && (Date.now() - new Date(b.ouvertLe).getTime()) > 21 * 864e5) lecture = 'Peu de demandes depuis l’ouverture : parlez du prix ou des photos avec votre agent.';
+    const chiffre = (v, l) => '<div><b>' + num(n(v)) + '</b><span>' + l + '</span></div>';
+    const chiffresHtml = '<section class="ed-panel mb-chiffres"><span class="ed-kicker">Mon bien en chiffres</span>' +
+      '<div class="mb-tableau">' + chiffre(mb.suiveurs, 'le suivent') + chiffre(mb.visitesDemandees, 'visites demandées') + chiffre(mb.visitesConfirmees, 'visites confirmées') + chiffre(mb.offres, 'offres reçues') +
+        (R && R.donnees && R.donnees.total ? chiffre(R.donnees.total.proposes, 'acquéreurs l’ont reçu') : '') + '</div>' +
+      '<p class="mb-lecture">' + esc(lecture) + '</p>' +
+      (R && R.texte && R.texte.resume ? '<p class="se-hint" style="margin:0">' + esc(R.texte.resume) + '</p>' : '') +
+    '</section>';
+
+    // ---- Les infos du bien, comme dans le CRM ----
+    const info = (l, v) => v ? '<div><dt>' + l + '</dt><dd>' + v + '</dd></div>' : '';
+    const cpVille = [b.codePostal, b.ville].filter(Boolean).join(' ');
+    const adresse = b.adresse && cpVille && b.adresse.indexOf(b.codePostal || b.ville) > -1 ? b.adresse : [b.adresse, cpVille].filter(Boolean).join(', ');
+    const infosHtml = '<dl class="mb-infos">' +
+      info('Type', esc(b.type || '')) + info('Surface', b.surface ? num(b.surface) + ' m²' : '') + info('Pièces', b.pieces ? String(b.pieces) : '') +
+      info('Chambres', b.chambres ? String(b.chambres) : '') + info('Étage', b.etage !== '' && b.etage != null ? etageTxt(b.etage) : '') +
+      info('Adresse', esc(adresse)) + '</dl>';
+
+    const photosHtml = photosVerrouillees
+      ? '<div class="se-row" style="gap:8px;flex-wrap:wrap">' +
+          photos.map((p) => '<div style="width:89px;height:55px;border-radius:8px;overflow:hidden;border:1px solid var(--color-stroke)"><img src="' + esc(p) + '" alt="" style="width:100%;height:100%;object-fit:cover"/></div>').join('') +
+        '</div><p class="se-hint" style="margin:8px 0 0">Vos photos ont été validées par votre agent. Pour en ajouter, en retirer ou changer la photo principale, écrivez-lui.</p>'
+      : '<div class="se-row" style="gap:8px;flex-wrap:wrap" data-tri-photos="mon-bien">' +
+          photos.map((p, i) => '<div style="position:relative" data-tri-index="' + i + '">' +
+            '<button type="button" data-act="photo-principale" data-url="' + esc(p) + '" title="Définir comme principale" style="padding:0;border:' + (i === 0 ? '2px solid var(--color-ink)' : '1px solid var(--color-stroke)') + ';border-radius:8px;overflow:hidden;background:none;cursor:pointer;width:89px;height:55px">' +
+              '<img src="' + esc(p) + '" alt="" draggable="false" style="width:100%;height:100%;object-fit:cover"/>' +
+            '</button>' +
+            '<button type="button" data-tri-fixe data-act="photo-suppr" data-url="' + esc(p) + '" title="Supprimer" style="position:absolute;top:-7px;right:-7px;width:21px;height:21px;border-radius:50%;border:1px solid var(--color-stroke);background:var(--color-surface);color:var(--color-graphite);font-size:13px;line-height:1;cursor:pointer;padding:0">×</button>' +
+          '</div>').join('') +
+          '<label class="se-btn ghost sm" style="margin:0;cursor:pointer">' + ICONS.plus + ' Ajouter des photos<input type="file" accept="image/*" multiple hidden data-photos/></label>' +
+        '</div><p class="se-hint" style="margin:8px 0 0">Minimum 3 photos. Faites glisser une photo pour la déplacer (appui long sur téléphone) ; la première est la photo principale.</p>';
+
+    return edHead('Mon bien', esc(b.titre || 'Votre bien'), '') +
+      '<div class="mb-grille">' +
+        '<div class="mb-photo">' +
+          '<div class="ed-gallery"><div class="ed-gallery-main ed-card-photo" data-slides="' + photos.length + '" data-galerie>' +
+            (photos.length ? photos.map((src, i) => cadre(src, 'ed-slide' + (i === 0 ? ' on' : ''))).join('') : '<div style="display:grid;place-items:center;height:100%;color:var(--color-taupe);font-size:13px">Aucune photo pour l’instant</div>') +
+            (photos.length > 1 ? '<span class="ed-slide-compte">1 / ' + photos.length + '</span>' : '') +
           '</div></div>' +
-          (photosVerrouillees
-            // Bien validé par l'agent : les photos ne se modifient plus ici.
-            ? '<div class="se-row" style="gap:10px;margin-top:12px;flex-wrap:wrap">' +
-                photos.map((p) => '<div style="width:88px;height:66px;border-radius:12px;overflow:hidden;border:1px solid var(--color-stroke)"><img src="' + esc(p) + '" alt="" style="width:100%;height:100%;object-fit:cover"/></div>').join('') +
-              '</div>' +
-              '<div class="se-note" style="margin-top:10px;font-size:12.5px;line-height:1.6">Vos photos ont été validées par votre agent. Pour en ajouter, en retirer ou changer la photo principale, écrivez-lui.' +
-                '<div style="margin-top:8px"><button type="button" class="se-btn sm" data-act="chat-ouvrir">Écrire à mon agent</button></div></div>'
-            :           '<div class="se-row" style="gap:10px;margin-top:12px;flex-wrap:wrap" data-tri-photos="mon-bien">' +
-            photos.map((p, i) => '<div style="position:relative" data-tri-index="' + i + '">' +
-              '<button type="button" data-act="photo-principale" data-url="' + esc(p) + '" title="Définir comme principale" style="padding:0;border:' + (i === 0 ? '2px solid var(--color-ink)' : '1px solid var(--color-stroke)') + ';border-radius:12px;overflow:hidden;background:none;cursor:pointer;width:88px;height:66px">' +
-                '<img src="' + esc(p) + '" alt="" draggable="false" style="width:100%;height:100%;object-fit:cover"/>' +
-              '</button>' +
-              '<button type="button" data-tri-fixe data-act="photo-suppr" data-url="' + esc(p) + '" title="Supprimer" style="position:absolute;top:-7px;right:-7px;width:22px;height:22px;border-radius:50%;border:1px solid var(--color-stroke);background:var(--color-surface);color:var(--color-graphite);font-size:13px;line-height:1;cursor:pointer">×</button>' +
-            '</div>').join('') +
-            '<label class="se-btn ghost sm" style="margin:0;cursor:pointer">' + ICONS.plus + ' Ajouter des photos' +
-              '<input type="file" accept="image/*" multiple hidden data-photos/></label>' +
-          '</div>' +
-          '<p class="se-hint" style="margin-top:8px">Minimum 3 photos. Faites glisser une photo pour la déplacer (appui long sur téléphone) ; la première est la photo principale. Un clic sur une vignette la met aussi en principale.</p>' +
-          '<div class="se-note" style="margin-top:10px;font-size:12.5px;line-height:1.6"><b>Conseils photo :</b> tournez le téléphone à l’horizontal, prenez d’angle à angle, enlevez les objets, gardez l’équilibre sol / plafond.</div>') +
-          '<div class="ed-panel" style="margin-top:18px">' +
-            '<span class="ed-kicker">Estimation</span>' +
-            '<div class="ed-price-big" style="font-size:26px;margin-top:6px">' + (b.prix ? euro(b.prix) : '—') + '</div>' +
-            '<div class="se-hint">Votre prix net vendeur</div>' + ligneHaiProprio(b) +
-          '</div>' +
         '</div>' +
-        '<div style="display:flex;flex-direction:column;gap:18px">' +
-          '<div class="ed-panel">' +
-            '<span class="ed-kicker">Statut de mon bien</span>' +
-            '<div style="margin-top:10px">' + badge(b.statut) + '</div>' +
-            (b.statut === 'avant-premiere' && !demande
-              ? '<p class="se-hint" style="margin-top:10px">Votre bien est visible des membres, mais les visites ne sont pas encore ouvertes. Quand vous êtes prêt·e à recevoir des demandes de visite, envoyez une demande à votre agent.</p>' +
-                '<button class="se-btn block" type="button" data-act="visibilite" style="margin-top:10px">Demander l’ouverture des visites</button>'
-              : demande
-                ? '<p class="se-hint" style="margin-top:10px">Demande de ' + libelleDemande + ' envoyée à votre agent, en attente de validation.</p>'
-                : (b.statut === 'brouillon' || b.statut === 'mandat')
-                  ? '<p class="se-hint" style="margin-top:10px">Votre fiche est en préparation : complétez-la puis demandez sa mise en ligne. Votre agent la vérifie avant qu’elle soit visible des membres.</p>' +
-                    ((b.photos || []).length >= 3
-                      ? '<button class="se-btn block" type="button" data-act="mon-bien-publier" style="margin-top:10px">Demander la mise en ligne</button>'
-                      : '<p class="se-hint" style="margin-top:10px;color:var(--color-warn,#9a6b12)">Ajoutez encore ' + (3 - (b.photos || []).length) + ' photo' + (3 - (b.photos || []).length > 1 ? 's' : '') + ' pour pouvoir demander la mise en ligne (3 minimum).</p>')
-                : b.statut === 'a_valider'
-                  ? '<p class="se-hint" style="margin-top:10px">Votre agent vérifie votre fiche. Dès qu’il la valide, votre bien passe en avant-première, visible des membres.</p>'
-                  : '<p class="se-hint" style="margin-top:10px">Le suivi de ce statut se fait désormais avec votre agent.</p>') +
-          '</div>' +
-          '<form class="ed-panel" data-form="mon-bien">' +
-            '<h3>Mon annonce</h3>' +
-            '<div class="se-form-grid" style="margin-top:12px">' +
-              '<div class="se-field full"><label>Titre de l’annonce</label><input class="se-input" name="titre" value="' + esc(b.titre || '') + '"/></div>' +
-              '<div class="se-field full"><label>Prix net vendeur (€)</label><input class="se-input" name="prix" type="number" value="' + esc(b.prix || '') + '"/></div>' +
-              '<div class="se-field full"><label>Description</label><textarea class="se-textarea" name="description" style="min-height:110px">' + esc(b.description || '') + '</textarea></div>' +
-              '<div class="se-field full"><label>Ce que vous aimez le plus dans votre bien</label><textarea class="se-textarea" name="coupDeCoeur" maxlength="280" style="min-height:70px" placeholder="La lumière du matin dans le salon, le calme de la cour…">' + esc(b.coupDeCoeur || '') + '</textarea>' +
-                '<span class="se-hint">Affiché sur votre fiche : « Ses propriétaires l’aiment pour… ». Facultatif.</span></div>' +
+        '<div class="mb-cote">' +
+          '<section class="ed-panel mb-statut"><span class="ed-kicker">Statut de mon bien</span>' + statutHtml + '</section>' +
+          '<section class="ed-panel mb-fiche">' +
+            '<div class="mb-prix"><b>' + (b.prix ? euro(b.prix) : '—') + '</b><span>prix net vendeur</span></div>' + ligneHaiProprio(b) +
+            infosHtml +
+            '<div class="mb-actions">' +
+              '<button type="button" class="se-btn sm" data-act="mb-modifier">Demander une modification</button>' +
+              '<button type="button" class="se-btn ghost sm" data-act="chat-ouvrir">Parler à mon agent</button>' +
+              (enLigne ? '<a class="se-btn ghost sm" href="#/bien/' + esc(b.id) + '">Voir ma fiche</a>' : '') +
             '</div>' +
-            '<button class="se-btn block" type="submit" style="margin-top:14px">Demander une modification</button>' +
-          '</form>' +
+          '</section>' +
         '</div>' +
-      '</div>';
+      '</div>' +
+      chiffresHtml +
+      '<details class="ed-panel mb-plier" id="mb-modif"' + (state.__mbModifOuvert ? ' open' : '') + '><summary>Demander une modification</summary>' +
+        '<form data-form="mon-bien">' +
+          '<p class="se-hint" style="margin:0 0 13px">Changez ce qui doit l’être : votre agent valide avant que ce soit visible des membres.</p>' +
+          '<div class="se-form-grid">' +
+            '<div class="se-field full"><label>Titre de l’annonce</label><input class="se-input" name="titre" value="' + esc(b.titre || '') + '"/></div>' +
+            '<div class="se-field"><label>Prix net vendeur (€)</label><input class="se-input" name="prix" type="number" value="' + esc(b.prix || '') + '"/></div>' +
+            '<div class="se-field"><label>Surface (m²)</label><input class="se-input" name="surface" type="number" value="' + esc(b.surface || '') + '"/></div>' +
+            '<div class="se-field"><label>Pièces</label><input class="se-input" name="pieces" type="number" value="' + esc(b.pieces || '') + '"/></div>' +
+            '<div class="se-field"><label>Chambres</label><input class="se-input" name="chambres" type="number" value="' + esc(b.chambres || '') + '"/></div>' +
+            '<div class="se-field"><label>Étage</label><input class="se-input" name="etage" value="' + esc(b.etage == null ? '' : b.etage) + '"/></div>' +
+            '<div class="se-field full"><label>Adresse</label><input class="se-input" name="adresse" value="' + esc(adresse) + '"/></div>' +
+            '<div class="se-field full"><label>Description</label><textarea class="se-textarea" name="description" style="min-height:110px">' + esc(b.description || '') + '</textarea></div>' +
+            '<div class="se-field full"><label>Ce que vous aimez le plus dans votre bien</label><textarea class="se-textarea" name="coupDeCoeur" maxlength="280" style="min-height:70px" placeholder="La lumière du matin dans le salon, le calme de la cour…">' + esc(b.coupDeCoeur || '') + '</textarea></div>' +
+          '</div>' +
+          '<button class="se-btn block" type="submit" style="margin-top:13px">Envoyer la demande</button>' +
+        '</form>' +
+      '</details>' +
+      '<details class="ed-panel mb-plier"><summary>Mes photos (' + photos.length + ')</summary>' + photosHtml + '</details>';
   }
 
   // Sélection privée préparée par l'agent : son mot, puis les biens choisis.
@@ -2881,13 +2926,27 @@ function edStat(label, value) {
         toast('Demande envoyée : votre agent vérifie votre fiche avant sa mise en ligne.', 'ok');
       } catch (e) { el.disabled = false; toast(e.message || 'Envoi impossible.', 'warn'); }
     },
-    'visibilite': async (el) => {
+    'visibilite': async (el, cible) => {
+      const c = cible === 'avant-premiere' ? 'avant-premiere' : 'ouvert';
       try {
-        await API.send('POST', '/api/mon-bien/visibilite', { demande: 'ouvert' });
-        state.monBien.statutDemande = 'ouvert';
+        const r = await API.send('POST', '/api/mon-bien/visibilite', { demande: c });
+        state.monBien.statutDemande = c; state.monBien.demandeAt = r.demandeAt || new Date().toISOString();
         render();
-        toast('Demande de visite ouverte envoyée à votre agent.');
+        toast(c === 'ouvert' ? 'Demande d’ouverture des visites envoyée à votre agent.' : 'Demande de retour en avant-première envoyée à votre agent.', 'ok');
       } catch (e) { toast(e.message, 'warn'); }
+    },
+    'visibilite-annuler': async () => {
+      try {
+        await API.send('DELETE', '/api/mon-bien/visibilite');
+        state.monBien.statutDemande = null; state.monBien.demandeAt = null;
+        render();
+        toast('Demande annulée.', 'ok');
+      } catch (e) { toast(e.message, 'warn'); }
+    },
+    'mb-modifier': () => {
+      const d = document.getElementById('mb-modif'); if (!d) return;
+      d.open = true; state.__mbModifOuvert = true;
+      d.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
     'adhesion-envoyer': async () => {
       try {
@@ -3375,9 +3434,15 @@ function edStat(label, value) {
 
     if (kind === 'mon-bien') {
       try {
+        const mbA = state.monBien || {};
+        const cpA = [mbA.codePostal, mbA.ville].filter(Boolean).join(' ');
+        const adrA = mbA.adresse && cpA && mbA.adresse.indexOf(mbA.codePostal || mbA.ville) > -1 ? mbA.adresse : [mbA.adresse, cpA].filter(Boolean).join(', ');
+        const changes = [['surface', 'Surface', mbA.surface, ' m²'], ['pieces', 'Pièces', mbA.pieces, ''], ['chambres', 'Chambres', mbA.chambres, ''], ['etage', 'Étage', mbA.etage, ''], ['adresse', 'Adresse', adrA, '']]
+          .filter((c) => String(data.get(c[0]) || '').trim() !== String(c[2] == null ? '' : c[2]).trim())
+          .map((c) => c[1] + ' : ' + (c[2] === '' || c[2] == null ? '—' : c[2] + c[3]) + ' → ' + String(data.get(c[0]) || '').trim() + c[3]);
         await API.send('POST', '/api/mon-bien/modification', {
           type: 'Modification',
-          message: 'Demande de modification de mon bien',
+          message: 'Demande de modification de mon bien' + (changes.length ? ' (' + changes.join(' ; ') + ')' : ''),
           titre: String(data.get('titre') || ''),
           prix: Number(data.get('prix')) || 0,
           description: String(data.get('description') || ''),
