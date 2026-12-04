@@ -922,3 +922,30 @@ body.se-maps-open { overflow: hidden; }
 .se-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .se-reseau-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .se-reseau-actions .se-select.sm { width: auto; min-height: 38px; padding: 6px 30px 6px 12px; font-size: 14px; }
+
+/* ---- Téléphone : tout le CRM utilisable au doigt ----
+   La recherche (clients, biens…) reste disponible sous la barre du haut,
+   et les tableaux deviennent des fiches empilées, entièrement cliquables. */
+@media (max-width: 860px) {
+  .se-topbar { flex-wrap: wrap; row-gap: 8px; }
+  .se-topbar .se-search-top { display: flex; order: 10; flex: 1 1 100%; min-width: 0; padding: 9px 14px; }
+  .se-topbar .se-search-top input { font-size: 16px; }
+}
+@media (max-width: 640px) {
+  .se-table-wrap { overflow: visible; margin: 0; padding: 0; }
+  .se-table { min-width: 0; }
+  .se-table thead { display: none; }
+  .se-table, .se-table tbody, .se-table tr, .se-table td { display: block; width: auto; }
+  .se-table tr { position: relative; padding: 13px 0; border-bottom: 1px solid var(--color-stroke-faint); display: flex; flex-wrap: wrap; align-items: center; gap: 5px 13px; }
+  .se-table tr:last-child { border-bottom: 0; }
+  .se-table td { border: 0 !important; padding: 0; font-size: 13.5px; }
+  .se-table td:first-child { flex: 1 1 100%; font-size: 15px; }
+  .se-table td:last-child:has(.se-btn) { display: none; }
+  .se-table a.se-ligne-lien::after { content: ""; position: absolute; inset: 0; }
+  .se-table tr .se-btn, .se-table tr select, .se-table tr button { position: relative; z-index: 1; }
+}
+/* iPhone : un champ en dessous de 16 px fait zoomer toute la page à la saisie */
+@media (max-width: 860px) {
+  .se-app input:not([type=checkbox]):not([type=radio]), .se-app select, .se-app textarea,
+  .se-modal input:not([type=checkbox]):not([type=radio]), .se-modal select, .se-modal textarea { font-size: 16px !important; }
+}
