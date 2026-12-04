@@ -1907,7 +1907,7 @@ function nomComplet(lead) {
 // ---- Mon bien (membre connecté) ----
 app.get('/api/mon-bien', requireAuth, (req, res) => {
   const b = bienDuMembre(req.db, req.lead, false);
-  res.json({ ok: true, bien: b ? bienPublic(b) : null });
+  res.json({ ok: true, bien: b ? Object.assign(bienPublic(b), { demandeAt: b.demandeAt || null }) : null });
 });
 
 // ---- Catalogue (membres) : biens validés en CRM, visibles sur la plateforme ----
@@ -3426,24 +3426,42 @@ app.patch('/api/mon-bien/photos', requireAuth, (req, res) => {
 });
 
 // ---- Demande de visibilité ----
-// Seule demande possible côté membre, désormais : l'ouverture des visites.
-// "vente" (mandat) n'est plus une cible atteignable depuis la plateforme —
-// c'est un statut interne au CRM, piloté par l'agent (fiche bien côté CRM).
+// Le membre peut demander à passer d'avant-première en visite ouverte, ou
+// l'inverse (revenir en avant-première), et annuler sa demande tant que
+// l'agent ne l'a pas traitée. "vente" (mandat) reste un statut interne au CRM.
+const LIBELLE_CIBLE = { ouvert: 'passage en visite ouverte', 'avant-premiere': 'retour en avant-première' };
 app.post('/api/mon-bien/visibilite', requireAuth, (req, res) => {
   const b = bienDuMembre(req.db, req.lead);
-  const cible = 'ouvert';
+  if (!b) return res.status(404).json({ error: 'Aucun bien à votre nom.' });
+  const cible = String((req.body && req.body.demande) || 'ouvert') === 'avant-premiere' ? 'avant-premiere' : 'ouvert';
+  const depuis = cible === 'ouvert' ? 'avant-premiere' : 'ouvert';
+  if (b.statut !== depuis) return res.status(400).json({ error: cible === 'ouvert' ? 'Votre bien doit être en avant-première.' : 'Votre bien n’est pas en visite ouverte.' });
+  if (b.statutDemande) return res.status(400).json({ error: 'Une demande est déjà en attente.' });
   b.statutDemande = cible;
   b.demandeAt = nowISO();
   const demande = {
     id: uid('d'), type: 'statut', leadId: req.lead.id, bienId: b.id, email: req.lead.email,
     nom: nomComplet(req.lead),
-    message: 'Demande de passage en visite ouverte',
+    message: 'Demande de ' + LIBELLE_CIBLE[cible],
     role: cible, montant: 0, statut: 'nouvelle', source: 'Espace membre', cree: nowISO()
   };
   req.db.demandes.unshift(demande);
-  creerTacheDemande(req.db, demande, 'Traiter la demande de statut de ' + nomComplet(req.lead));
+  creerTacheDemande(req.db, demande, 'Traiter la demande de ' + LIBELLE_CIBLE[cible] + ' de ' + nomComplet(req.lead));
   writeDb(req.db);
-  res.json({ ok: true, statutDemande: cible });
+  res.json({ ok: true, statutDemande: cible, demandeAt: b.demandeAt });
+});
+app.delete('/api/mon-bien/visibilite', requireAuth, (req, res) => {
+  const b = bienDuMembre(req.db, req.lead);
+  if (!b) return res.status(404).json({ error: 'Aucun bien à votre nom.' });
+  if (!b.statutDemande) return res.json({ ok: true, statutDemande: null });
+  b.statutDemande = null;
+  b.demandeAt = null;
+  req.db.demandes.filter((d) => d.type === 'statut' && d.bienId === b.id && d.statut === 'nouvelle').forEach((d) => {
+    d.statut = 'annulee'; d.annuleeAt = nowISO();
+    req.db.tasks.filter((x) => x.demandeId === d.id && x.statut === 'en_attente').forEach((x) => { x.statut = 'terminee'; x.traiteeAt = nowISO(); x.note = 'Annulée par le membre'; });
+  });
+  writeDb(req.db);
+  res.json({ ok: true, statutDemande: null });
 });
 
 app.post('/api/mon-bien/modification', requireAuth, (req, res) => {
@@ -9789,7 +9807,7 @@ app.patch('/api/demandes/:id', requireAdmin, (req, res) => {
   if (d.type === 'statut' && d.bienId) {
     const b = db.biens.find((x) => x.id === d.bienId);
     if (b) {
-      b.statut = (req.body && req.body.action) === 'vente' ? 'vendu' : 'ouvert';
+      b.statut = (req.body && req.body.action) === 'vente' ? 'vendu' : (d.role === 'avant-premiere' ? 'avant-premiere' : 'ouvert');
       if (b.statut === 'ouvert') b.ouvertLe = nowISO();
       b.statutDemande = null;
     }
