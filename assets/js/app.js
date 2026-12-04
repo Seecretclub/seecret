@@ -1327,14 +1327,10 @@ function edStat(label, value) {
         '</article>' +
         (autres.length ? '<section class="gz-autres"><span class="ed-kicker">À lire aussi</span><div class="gz-grille">' + autres.slice(0, 3).map(carteArticle).join('') + '</div></section>' : '');
     }
-    // Sommaire : une seule une (photo au nombre d'or + titre fin), des
-    // onglets pour trouver vite, puis les articles en grille (en liste sur
-    // téléphone). Le chiffre utile est écrit sous le titre, pas sur la photo.
+    // Sommaire : une seule une (photo au nombre d'or + titre fin), puis les
+    // articles en grille (en liste sur téléphone). Le chiffre utile est écrit sous le titre, pas sur la photo.
     const une = arts[0];
-    const onglets = [['tout', 'À la une'], ['biens', 'Biens du club'], ['marche', 'Le marché'], ['conseils', 'Conseils']]
-      .filter((o) => o[0] === 'tout' || arts.some((a) => rubriqueArticle(a) === o[0]));
     return '<header class="gz-tete"><h1 class="gz-titre">La Gazette</h1><span class="ed-kicker">Le magazine du club' + (g.numero ? ' · ' + esc(g.numero) : '') + '</span></header>' +
-      '<nav class="gz-onglets" role="tablist">' + onglets.map((o, i) => '<button type="button" role="tab" class="' + (i === 0 ? 'on' : '') + '" data-act="gz-onglet" data-id="' + o[0] + '">' + o[1] + '</button>').join('') + '</nav>' +
       '<div class="gz-corps" data-onglet="tout">' +
         (une ? '<a class="gz-une" href="#/gazette/' + une.slug + '"><span class="gz-une-photo">' + cadre(une.image, '') + '</span>' +
           '<span class="gz-une-txt"><span class="ed-kicker">' + esc(une.kicker) + '</span><span class="gz-une-titre">' + esc(une.titre) + '</span>' +
@@ -2981,7 +2977,6 @@ function edStat(label, value) {
     },
     'une-defiler': (el, sens) => { const box = el.closest('[data-une]'); uneAller(box, (box.__index || 0) + Number(sens)); },
     'une-aller': (el, i) => { uneAller(el.closest('[data-une]'), Number(i) || 0); },
-    'gz-onglet': (el, id) => { const c = document.querySelector('.gz-corps'); if (!c) return; c.setAttribute('data-onglet', id); el.parentNode.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); },
     'menu-toggle': () => { state.__menuOuvert = !state.__menuOuvert; render(); },
     'bienvenue-ok': () => {
       modal = null;
