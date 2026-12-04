@@ -1718,23 +1718,17 @@ function edStat(label, value) {
     const st = b.statut;
     const enLigne = st === 'avant-premiere' || st === 'ouvert';
     const quand = b.demandeAt ? ' le ' + esc(dateFR(b.demandeAt)) : '';
-    // Les deux statuts sont eux-mêmes les boutons : on touche celui qu'on
-    // veut, la demande part à l'agent ; une demande en cours s'annule au même endroit.
-    const choix = (id, titre, sous) => {
-      const actuel = st === id, enCours = demande === id;
-      const pied = actuel ? '<em>Statut actuel</em>'
-        : enCours ? '<em>Demande envoyée' + quand + ' · en attente de votre agent</em><button type="button" class="mb-lien" data-act="visibilite-annuler">Annuler la demande</button>'
-        : demande ? '' : '<em class="mb-go">' + (id === 'ouvert' ? 'Demander l’ouverture des visites' : 'Demander le retour en avant-première') + ' →</em>';
-      const actif = !actuel && !enCours && !demande;
-      return (actif ? '<button type="button" class="mb-choix" data-act="visibilite" data-id="' + id + '">' : '<div class="mb-choix' + (actuel ? ' on' : '') + (enCours ? ' attente' : '') + '">') +
-        '<b>' + titre + '</b><span>' + sous + '</span>' + pied + (actif ? '</button>' : '</div>');
-    };
+    // Statut en une ligne : où en est le bien, et l'action possible.
     let statutHtml;
     if (enLigne) {
-      statutHtml = '<div class="mb-choix-ligne">' +
-          choix('avant-premiere', 'Avant-première', 'Visible des membres, sans visites. Vous mesurez l’intérêt.') +
-          choix('ouvert', 'Visites ouvertes', 'Les membres peuvent demander à visiter et faire une offre.') +
-        '</div>';
+      const nom = st === 'ouvert' ? 'Visites ouvertes' : 'Avant-première';
+      statutHtml = '<div class="mb-ligne-statut"><span class="mb-pastille' + (st === 'ouvert' ? ' ouvert' : '') + '">' + nom + '</span>' +
+        (demande
+          ? '<span class="mb-attente-txt">Demande ' + (demande === 'ouvert' ? 'd’ouverture des visites' : 'de retour en avant-première') + ' envoyée' + quand + ', en attente de votre agent</span><button type="button" class="mb-lien" data-act="visibilite-annuler">Annuler</button>'
+          : st === 'avant-premiere'
+            ? '<button type="button" class="se-btn sm" data-act="visibilite" data-id="ouvert">Demander l’ouverture des visites</button>'
+            : '<button type="button" class="mb-lien" data-act="visibilite" data-id="avant-premiere">Revenir en avant-première</button>') +
+      '</div>';
     } else if (st === 'brouillon' || st === 'mandat') {
       const manque = Math.max(0, 3 - photos.length);
       statutHtml = '<div class="mb-etat"><b>Fiche en préparation</b><span>Complétez-la puis demandez sa mise en ligne : votre agent la vérifie avant qu’elle soit visible des membres.</span></div>' +
@@ -1807,26 +1801,27 @@ function edStat(label, value) {
           '<button class="se-btn block" type="submit">Envoyer la demande à mon agent</button>' +
         '</form>'
       : '<section class="ed-panel mb-fiche">' +
-          '<div class="mb-fiche-tete"><span class="ed-kicker">Mon annonce</span></div>' +
-          '<div class="mb-prix"><b>' + (b.prix ? euro(b.prix) : '—') + '</b><span>prix net vendeur</span></div>' + ligneHaiProprio(b) +
-          infosHtml +
+          '<div class="mb-fiche-tete"><span class="ed-kicker">L’appartement</span></div>' +
+          infosHtml + ligneHaiProprio(b) +
           '<div class="mb-actions">' +
-            '<button type="button" class="se-btn block" data-act="mb-modifier">Demander une modification</button>' +
-            '<button type="button" class="se-btn ghost block" data-act="chat-ouvrir">Parler à mon agent</button>' +
+            '<button type="button" class="se-btn" data-act="mb-modifier">Demander une modification</button>' +
+            '<button type="button" class="se-btn ghost" data-act="chat-ouvrir">Parler à mon agent</button>' +
             (enLigne ? '<a class="mb-lien" href="#/bien/' + esc(b.id) + '">Voir ma fiche comme les membres →</a>' : '') +
           '</div>' +
         '</section>';
 
-    return edHead('Mon bien', esc(b.titre || 'Votre bien'), '') +
-      '<div class="mb-page">' +
-        '<section class="ed-panel mb-statut"><div class="mb-statut-tete"><span class="ed-kicker">Statut de mon bien</span></div>' + statutHtml + '</section>' +
-        '<div class="mb-photo">' +
-          '<div class="ed-gallery"><div class="ed-gallery-main ed-card-photo" data-slides="' + photos.length + '" data-galerie>' +
-            (photos.length ? photos.map((src, i) => cadre(src, 'ed-slide' + (i === 0 ? ' on' : ''))).join('') : '<div style="display:grid;place-items:center;height:100%;color:var(--color-taupe);font-size:13px">Aucune photo pour l’instant</div>') +
-            (photos.length > 1 ? '<span class="ed-slide-compte">1 / ' + photos.length + '</span>' : '') +
-          '</div></div>' +
-          '<details class="mb-plier"><summary>Gérer mes photos (' + photos.length + ')</summary>' + photosHtml + '</details>' +
-        '</div>' +
+    const vignettes = photos.slice(1, 4);
+    return '<div class="mb-page">' +
+        '<header class="mb-tete"><span class="ed-kicker">Mon bien</span><h1 class="mb-titre">' + esc(b.titre || 'Mon bien') + '</h1>' +
+          '<div class="mb-prix"><b>' + (b.prix ? euro(b.prix) : '—') + '</b><span>net vendeur</span></div>' + statutHtml + '</header>' +
+        '<div class="ed-gallery"><div class="ed-gallery-main ed-card-photo" data-slides="' + photos.length + '" data-galerie>' +
+          (photos.length ? photos.map((src, i) => cadre(src, 'ed-slide' + (i === 0 ? ' on' : ''))).join('') : '<div style="display:grid;place-items:center;height:100%;color:var(--color-taupe);font-size:13px">Aucune photo pour l’instant</div>') +
+          (photos.length > 1 ? '<span class="ed-slide-compte">1 / ' + photos.length + '</span>' : '') +
+        '</div></div>' +
+        '<section class="mb-photos"><span class="ed-kicker">Mes photos</span><div class="mb-vignettes">' +
+          vignettes.map((src, i) => '<button type="button" data-act="mb-photo" data-id="' + (i + 1) + '"><img src="' + esc(src) + '" alt=""/></button>').join('') +
+          (photos.length > 4 ? '<span class="mb-plus">+' + (photos.length - 4) + '</span>' : '') +
+        '</div><details class="mb-plier"><summary>Gérer mes photos</summary>' + photosHtml + '</details></section>' +
         ficheHtml +
         chiffresHtml +
       '</div>';
@@ -2952,6 +2947,7 @@ function edStat(label, value) {
       const f = document.querySelector('.mb-fiche'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
     'mb-modifier-fermer': () => { state.__mbEdition = false; render(); },
+    'mb-photo': (el, k) => { const g = document.querySelector('.mb-page [data-galerie]'); defilerPhotos(g, 0, Number(k) || 0); if (g) g.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
     'adhesion-envoyer': async () => {
       try {
         await API.send('POST', '/api/adhesion/submit', {});
