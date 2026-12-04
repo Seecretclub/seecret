@@ -10,15 +10,35 @@
   .ed-main:has(> .ed-une) > .ed-une{margin-top:21px}
   .ed-main:has(> .ed-une) > .ed-mien{margin-top:21px}
   .ed-une,.ed-une .ed-une-slide{border-radius:21px}
-  /* Grille des biens : grande (8/13) puis petite (5/13), puis l'inverse */
-  .ed-grid{grid-template-columns:repeat(13,minmax(0,1fr));gap:55px 34px}
-  .ed-grid > .ed-card{grid-column:span 5}
-  .ed-grid > .ed-card:nth-child(4n+1),.ed-grid > .ed-card:nth-child(4n+4){grid-column:span 8}
-  .ed-grid > .ed-card:nth-child(4n+2) .ed-card-photo,.ed-grid > .ed-card:nth-child(4n+3) .ed-card-photo{aspect-ratio:1/1}
-  .ed-card-title{font-size:25.9px}
-  .ed-grid > .ed-card:nth-child(4n+2) .ed-card-title,.ed-grid > .ed-card:nth-child(4n+3) .ed-card-title{font-size:20.35px}
+  /* Bandeau de la Gazette en pleine page sans déformer la photo : la photo
+     garde le rectangle d'or sur 61,8 % de la largeur, le texte à côté (38,2 %) */
+  .ed-une{aspect-ratio:auto;max-height:none;height:calc((100vw - 110px) * .618 / 1.618);background:var(--color-surface);border:1px solid var(--color-stroke-faint)}
+  .ed-une-slide{color:var(--color-ink)}
+  .ed-une-slide > :first-child{position:absolute!important;inset:0 38.2% 0 0!important;width:auto!important;height:auto!important;aspect-ratio:auto!important;border-radius:0!important}
+  .ed-une-voile{display:none}
+  .ed-une-txt{left:calc(61.8% + 55px);right:55px;bottom:auto;top:50%;transform:translateY(-50%);max-width:none}
+  .ed-une-marque{color:var(--color-graphite)}
+  .ed-une-chapo{color:var(--color-graphite);-webkit-line-clamp:3}
+  .ed-une-lire{background:var(--color-button-ink)!important;color:#fff!important}
+  .ed-une-nav.next{left:calc(61.8% - 56px);right:auto}
+  .ed-une-points{left:calc(61.8% + 55px);right:55px}
+  .ed-une-points button{color:var(--color-graphite);border-top-color:var(--color-stroke)}
+  .ed-une-points button.on{color:var(--color-ink);border-top-color:var(--color-ink)}
+  /* Grille des biens : cartes régulières au rectangle d'or, autant de
+     colonnes que l'écran en permet (photos jamais agrandies à l'excès) */
+  .ed-grid{grid-template-columns:repeat(auto-fill,minmax(377px,1fr));gap:55px 34px}
+  .ed-card-title{font-size:20.35px}
   /* Fiche d'un bien : texte 1,618 / panneau 1, le prix et les boutons restent visibles */
   .ed-detail-grid{grid-template-columns:minmax(0,1.618fr) minmax(0,1fr);gap:55px}
   .ed-detail-grid > div:last-child{position:sticky;top:89px}
   .ed-price-big{font-size:41.9px}
+}
+/* Téléphone : Mon bien en bandeau fin et discret, sur une seule ligne */
+@media (max-width:820px){
+  .ed-panel.ed-mien{padding:8px 13px!important;background:transparent;gap:13px!important;border-radius:13px!important;margin-bottom:21px!important;box-shadow:none!important}
+  .ed-mien img{width:34px!important;height:34px!important;flex:0 0 34px!important;border-radius:8px!important}
+  .ed-mien .ed-kicker{font-size:10px;letter-spacing:.13em;margin:0}
+  .ed-mien .ed-card-title{font-size:14.18px!important;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ed-mien > div > div:last-child{display:none!important}
+  .ed-mien > span:last-child{font-size:14.18px;white-space:nowrap}
 }
