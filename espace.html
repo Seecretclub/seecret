@@ -102,13 +102,33 @@
   .ed-mien .ed-badge { flex: 0 0 auto; }
   .ed-mien-gerer { font-size: 14px; white-space: nowrap; }
   @media (max-width: 520px) { .ed-mien .ed-badge { display: none; } }
-  /* Page Mon bien : photo + statut (le plus visible) + infos comme dans le CRM */
-  .mb-grille { display: grid; grid-template-columns: minmax(0, 1.618fr) minmax(0, 1fr); gap: 21px; align-items: start; margin-bottom: 21px; }
-  .mb-photo .ed-gallery-main { aspect-ratio: 1.618 / 1; }
-  .mb-cote { display: flex; flex-direction: column; gap: 13px; min-width: 0; }
-  .mb-statut { display: flex; flex-direction: column; gap: 13px; }
+  /* Page Mon bien, de haut en bas : titre et prix (avec le statut), photo
+     principale, « Mes photos » en petit, infos de l'appartement, chiffres. */
+  .mb-page { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 21px; }
+  .mb-tete { display: flex; flex-direction: column; gap: 8px; }
+  .mb-titre { font-family: var(--font-serif); font-weight: 400; font-size: 32.9px; line-height: 1.15; margin: 0; text-wrap: balance; }
+  .mb-page .mb-prix { display: flex; align-items: baseline; gap: 8px; }
+  .mb-page .mb-prix b { font-family: var(--font-serif); font-weight: 400; font-size: 25.9px; }
+  .mb-page .mb-prix span { font-size: 13px; color: var(--color-graphite); }
+  .mb-ligne-statut { display: flex; align-items: center; gap: 13px; flex-wrap: wrap; margin-top: 5px; }
+  .mb-pastille { font-size: 13px; padding: 5px 13px; border-radius: 999px; background: var(--color-sand, #efe9df); }
+  .mb-pastille.ouvert { background: #e4efe7; color: #2f6b4f; }
+  .mb-attente-txt { font-size: 13.5px; color: #8a6d1a; }
+  .mb-page .ed-gallery-main { aspect-ratio: 1.618 / 1; }
+  .mb-photos { display: flex; flex-direction: column; gap: 8px; }
+  .mb-vignettes { display: flex; gap: 8px; align-items: center; }
+  .mb-vignettes button { padding: 0; border: 0; border-radius: 8px; overflow: hidden; width: 89px; height: 55px; cursor: pointer; background: var(--color-sand); }
+  .mb-vignettes img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mb-plus { font-size: 13px; color: var(--color-graphite); }
+  .mb-fiche { display: flex; flex-direction: column; gap: 13px; }
+  .mb-chiffres { display: flex; flex-direction: column; gap: 13px; }
+  .mb-fiche-tete { display: flex; justify-content: space-between; align-items: baseline; }
+  .mb-lien { background: none; border: 0; padding: 0; font: inherit; font-size: 13.5px; color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(20,18,16,.25); text-underline-offset: 4px; cursor: pointer; align-self: flex-start; }
   .mb-choix-ligne { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .mb-choix { border: 1px solid var(--color-stroke); border-radius: 13px; padding: 13px; display: flex; flex-direction: column; gap: 5px; color: var(--color-graphite); }
+  .mb-choix { border: 1px solid var(--color-stroke); border-radius: 13px; padding: 13px 21px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; color: var(--color-graphite); background: transparent; font: inherit; text-align: left; }
+  button.mb-choix { cursor: pointer; transition: border-color .236s, background .236s; }
+  button.mb-choix:hover { border-color: var(--color-ink); background: var(--color-surface); }
+  .mb-choix .mb-go { color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(20,18,16,.25); text-underline-offset: 4px; text-transform: none; letter-spacing: 0; font-size: 13.5px; }
   .mb-choix b { font-size: 16px; font-weight: 600; color: var(--color-ink); }
   .mb-choix span { font-size: 12.5px; line-height: 1.45; }
   .mb-choix em { font-style: normal; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-top: 3px; }
@@ -125,31 +145,43 @@
   .mb-etat { display: flex; flex-direction: column; gap: 5px; }
   .mb-etat b { font-size: 16px; }
   .mb-etat span { font-size: 13px; color: var(--color-graphite); line-height: 1.5; }
-  .mb-fiche { display: flex; flex-direction: column; gap: 13px; }
-  .mb-prix b { font-family: var(--font-serif); font-weight: 400; font-size: 25.9px; }
+  .mb-prix b { font-family: var(--font-serif); font-weight: 400; font-size: 32.9px; line-height: 1.1; }
   .mb-prix span { display: block; font-size: 12px; color: var(--color-graphite); }
-  .mb-infos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 13px; margin: 0; }
+  .mb-infos { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; margin: 0; padding: 13px 0; border-top: 1px solid var(--color-stroke-faint); border-bottom: 1px solid var(--color-stroke-faint); }
   .mb-infos div { min-width: 0; }
   .mb-infos dt { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--color-taupe); }
   .mb-infos dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
   .mb-infos div:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .mb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .mb-chiffres { margin-bottom: 21px; display: flex; flex-direction: column; gap: 13px; }
+  .mb-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .mb-tableau { display: grid; grid-template-columns: repeat(auto-fit, minmax(89px, 1fr)); border: 1px solid var(--color-stroke-faint); border-radius: 13px; overflow: hidden; }
   .mb-tableau div { padding: 13px; display: flex; flex-direction: column; gap: 3px; border-right: 1px solid var(--color-stroke-faint); }
   .mb-tableau div:last-child { border-right: 0; }
   .mb-tableau b { font-family: var(--font-serif); font-weight: 400; font-size: 25.9px; line-height: 1; }
   .mb-tableau span { font-size: 12px; color: var(--color-graphite); }
   .mb-lecture { margin: 0; font-size: 14px; }
-  .mb-plier { margin-bottom: 13px; }
-  .mb-plier > summary { cursor: pointer; font-weight: 600; font-size: 15px; list-style: none; display: flex; justify-content: space-between; }
-  .mb-plier > summary::after { content: "+"; font-weight: 400; color: var(--color-graphite); }
+  .mb-plier > summary { cursor: pointer; font-size: 13.5px; list-style: none; display: inline-flex; gap: 8px; color: var(--color-graphite); }
+  .mb-plier > summary::-webkit-details-marker { display: none; }
+  .mb-plier > summary::after { content: "+"; }
   .mb-plier[open] > summary { margin-bottom: 13px; }
   .mb-plier[open] > summary::after { content: "–"; }
   @media (max-width: 820px) {
-    .mb-grille { grid-template-columns: 1fr; }
-    .mb-photo { margin: 0 -16px; }
-    .mb-photo .ed-gallery-main { border-radius: 0; }
+    .mb-page { gap: 13px; }
+    .mb-titre { font-size: 20.35px; line-height: 1.25; }
+    .mb-page .mb-prix b { font-size: 20.35px; }
+    .mb-page .mb-prix span { font-size: 12px; }
+    .mb-ligne-statut { gap: 8px; margin-top: 3px; }
+    .mb-pastille { font-size: 12px; padding: 3px 10px; }
+    .mb-ligne-statut .se-btn, .mb-actions .se-btn { font-size: 13px; padding: 6px 13px; min-height: 0; line-height: 1.4; }
+    .mb-attente-txt { font-size: 12.5px; }
+    .mb-vignettes button { width: 55px; height: 41px; border-radius: 5px; }
+    .mb-fiche, .mb-chiffres { padding: 13px 16px !important; gap: 8px; }
+    .mb-infos { gap: 8px 13px; padding: 8px 0; }
+    .mb-infos dd { font-size: 13.5px; }
+    .mb-tableau b { font-size: 20.35px; }
+    .mb-tableau div { padding: 8px 13px; }
+    .mb-lecture { font-size: 13px; }
+    .mb-page .ed-gallery { margin: 0 -16px; }
+    .mb-page .ed-gallery-main { border-radius: 0; }
     .mb-tableau { grid-template-columns: repeat(2, 1fr); }
     .mb-tableau div:nth-child(2n) { border-right: 0; }
     .mb-tableau div:nth-child(n+3) { border-top: 1px solid var(--color-stroke-faint); }
