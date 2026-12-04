@@ -34,3 +34,16 @@
   .gz-carte-txt{gap:3px}
   .ed-gz-article-page .ed-title{font-size:25.9px}
 }
+/* Sur ordinateur : la une en pleine largeur, le texte écrit sur la photo
+   (plus éditorial), et 3 articles par ligne au maximum. Le téléphone ne change pas. */
+@media (min-width:821px){
+  .gz-une{position:relative;display:block;margin-bottom:55px;border-radius:8px;overflow:hidden}
+  .gz-une-photo{aspect-ratio:1.618/1;max-height:76.4vh;width:100%;border-radius:8px}
+  .gz-une-photo::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(10,9,8,.72),rgba(10,9,8,.18) 50%,rgba(10,9,8,0) 76%)}
+  .gz-une-txt{position:absolute;left:55px;bottom:55px;right:55px;max-width:61.8%;color:#fff}
+  .gz-une-txt .ed-kicker{color:rgba(255,255,255,.8)}
+  .gz-une-titre{font-size:41.9px;color:#fff}
+  .gz-une-txt .gz-faits{color:rgba(255,255,255,.88)}
+  .gz-une-txt .gz-lire{color:#fff}
+  .gz-grille{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
