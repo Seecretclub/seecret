@@ -1476,7 +1476,7 @@ function edStat(label, value) {
     if (!l) {
       const ob = (state.membre && state.membre.onboarding) || {};
       const proposer = state.session && state.membre && !m && ob.bienvenue && state.__tour == null && !modal && !state.__musiqueIgnoree;
-      racine.innerHTML = proposer ? '<div class="ed-musique-invite"><span class="ed-musique-note">♪</span><span><b>Naviguer en musique ?</b><small>Jazz, piano, lounge… ou votre playlist</small></span>' +
+      racine.innerHTML = proposer ? '<div class="ed-musique-invite"><button type="button" class="ed-musique-note" data-act="musique-ouvrir" aria-label="Naviguer en musique">♪</button><span><b>Naviguer en musique ?</b><small>Jazz, piano, lounge… ou votre playlist</small></span>' +
         '<button type="button" class="se-btn sm" data-act="musique-ouvrir">Choisir</button><button type="button" class="ed-musique-x" data-act="musique-non" aria-label="Non merci">×</button></div>' : '';
       return;
     }
