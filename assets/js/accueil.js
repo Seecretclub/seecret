@@ -36,7 +36,7 @@
   var fenetres = document.querySelectorAll('.ac [data-w]');
   if (boutons.length && fenetres.length) {
     var MARCHE = 8, MOI = 21, VISITE = 17;
-    var MEMBRES = [1, 3, 5, 7, 11, 12, 14, 16, 17, 19, 23, 25, 26, 28];
+    var MEMBRES = [1, 31, 3, 5, 7, 34, 11, 12, 30, 14, 16, 37, 17, 19, 38, 23, 25, 40, 26, 28, 39];
     var etape = 0, allumees = 0, arrive = false;
     var q = function (sel) { return document.querySelector('.ac ' + sel); };
     var montrer = function (el, oui) { if (el) el.hidden = !oui; };
@@ -97,7 +97,7 @@
       // Mise en page pas encore prête (retour depuis une autre page, cache du navigateur) : on réessaie.
       if (!h || !w) { requestAnimationFrame(ajuster); return; }
       var tel = window.innerWidth <= 820;
-      var dispo = tel ? window.innerHeight * 0.5 : (window.innerHeight - 72) * 0.854;
+      var dispo = tel ? window.innerHeight * 0.5 : window.innerHeight - 72 - 89;
       var z = Math.min(1, Math.max(0.15, dispo / h));
       immeuble.style.width = w + 'px';
       immeuble.style.transformOrigin = '50% 0';
@@ -160,6 +160,7 @@
     };
     var caler = function () {
       if (enCours || reduit || doigt) return;
+      if (window.innerWidth > 820) return; // ordinateur : défilement libre, sans calage
       // Écran tactile : c'est le calage du navigateur qui s'en charge (fiable sur iPhone).
       try { if (window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 820) return; } catch (e) { /* rien */ }
       var y = window.scrollY, cibles = Array.prototype.map.call(boutons, cibleDe);
@@ -241,17 +242,22 @@
   };
   if (bulles.m1 && !reduit) {
     var pas = 0;
+    // Un vrai échange : le premier message est là, Camille écrit (trois points),
+    // répond, Seecret écrit, envoie la fiche ; puis on rejoue, rapidement.
+    var ecritc = document.querySelector('.ac [data-chat="ecritc"]');
+    var ETAPES = [['m1'], ['m1', 'ecritc'], ['m1', 'm2'], ['m1', 'm2', 'ecrit'], ['m1', 'm2', 'm3']];
+    var DUREES = [987, 1236, 618, 1618, 4181];
     var montrerChat = function () {
-      bulles.m1.hidden = false;
-      bulles.m2.hidden = !(pas >= 3);
-      bulles.ecrit.hidden = pas !== 4;
-      bulles.m3.hidden = !(pas >= 5);
+      var vis = ETAPES[pas];
+      bulles.m1.hidden = vis.indexOf('m1') < 0; bulles.m2.hidden = vis.indexOf('m2') < 0;
+      bulles.m3.hidden = vis.indexOf('m3') < 0; bulles.ecrit.hidden = vis.indexOf('ecrit') < 0;
+      if (ecritc) ecritc.hidden = vis.indexOf('ecritc') < 0;
     };
     var minuteurChat = null;
-    montrerChat();
+    var suivant = function () { minuteurChat = setTimeout(function () { pas = (pas + 1) % ETAPES.length; montrerChat(); suivant(); }, DUREES[pas]); };
+    pas = 0; montrerChat();
     surBloc(bulles.m1, function () {
-      clearInterval(minuteurChat); pas = 0; montrerChat();
-      minuteurChat = setInterval(function () { pas = pas >= 8 ? 0 : pas + 1; montrerChat(); }, 1618);
-    }, function () { clearInterval(minuteurChat); pas = 0; montrerChat(); });
+      clearTimeout(minuteurChat); pas = 0; montrerChat(); suivant();
+    }, function () { clearTimeout(minuteurChat); pas = 0; montrerChat(); });
   }
 })();

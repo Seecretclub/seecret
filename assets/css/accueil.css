@@ -287,3 +287,29 @@ html{scroll-snap-type:none!important}
 html{scroll-snap-type:y proximity!important}
 .ac .defile .st{scroll-snap-align:end!important;scroll-snap-stop:always}
 }
+
+/* Conversation : « en train d'écrire » avec trois points qui sautillent, comme sur WhatsApp */
+.ac .ecrit{width:fit-content;background:#fff;border-radius:18px;padding:13px 16px;box-shadow:0 8px 21px rgba(20,18,16,.06)}
+.ac .ecrit.cam{margin-left:auto;background:#e9e2f3;box-shadow:none}
+.ac .pts{display:flex;gap:5px;align-items:center;height:8px}
+.ac .pts i{width:8px;height:8px;border-radius:50%;background:var(--leg);opacity:.5;animation:pts 1.236s ease-in-out infinite}
+.ac .pts i:nth-child(2){animation-delay:.146s}
+.ac .pts i:nth-child(3){animation-delay:.292s}
+@keyframes pts{0%,61.8%,100%{transform:translateY(0);opacity:.38}30.9%{transform:translateY(-5px);opacity:1}}
+@media (prefers-reduced-motion: reduce){.ac .pts i{animation:none}}
+/* Ordinateur : texte toujours visible (pas de fondu), défilement libre,
+   immeuble plus grand (fenêtres au format √φ). */
+@media (min-width:821px){
+.ac .defile .st{opacity:1!important;transform:none!important;transition:none!important;min-height:61.8svh}
+.ac .colle .win{aspect-ratio:1/1.272}
+.ac .colle .win.luc{aspect-ratio:1/1}
+}
+/* Ordinateur : façade élargie à 7 travées (2 de plus que sur téléphone) */
+.ac .sup{display:none}
+@media (min-width:821px){
+.ac .colle .sup{display:block}
+.ac .colle .etage,.ac .colle .toit{grid-template-columns:repeat(7,minmax(0,1fr))}
+.ac .colle .rdc{grid-template-columns:repeat(7,minmax(0,1fr))}
+.ac .colle .hz{max-width:none}
+.ac .colle .chem{padding:0 13%}
+}
