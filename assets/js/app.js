@@ -1718,22 +1718,23 @@ function edStat(label, value) {
     const st = b.statut;
     const enLigne = st === 'avant-premiere' || st === 'ouvert';
     const quand = b.demandeAt ? ' le ' + esc(dateFR(b.demandeAt)) : '';
-    const choix = (id, titre, sous) => '<div class="mb-choix' + (st === id ? ' on' : '') + (demande === id ? ' attente' : '') + '">' +
-      '<b>' + titre + '</b><span>' + sous + '</span>' +
-      (st === id ? '<em>Statut actuel</em>' : (demande === id ? '<em>Demandé</em>' : '')) + '</div>';
+    // Les deux statuts sont eux-mêmes les boutons : on touche celui qu'on
+    // veut, la demande part à l'agent ; une demande en cours s'annule au même endroit.
+    const choix = (id, titre, sous) => {
+      const actuel = st === id, enCours = demande === id;
+      const pied = actuel ? '<em>Statut actuel</em>'
+        : enCours ? '<em>Demande envoyée' + quand + ' · en attente de votre agent</em><button type="button" class="mb-lien" data-act="visibilite-annuler">Annuler la demande</button>'
+        : demande ? '' : '<em class="mb-go">' + (id === 'ouvert' ? 'Demander l’ouverture des visites' : 'Demander le retour en avant-première') + ' →</em>';
+      const actif = !actuel && !enCours && !demande;
+      return (actif ? '<button type="button" class="mb-choix" data-act="visibilite" data-id="' + id + '">' : '<div class="mb-choix' + (actuel ? ' on' : '') + (enCours ? ' attente' : '') + '">') +
+        '<b>' + titre + '</b><span>' + sous + '</span>' + pied + (actif ? '</button>' : '</div>');
+    };
     let statutHtml;
     if (enLigne) {
       statutHtml = '<div class="mb-choix-ligne">' +
           choix('avant-premiere', 'Avant-première', 'Visible des membres, sans visites. Vous mesurez l’intérêt.') +
           choix('ouvert', 'Visites ouvertes', 'Les membres peuvent demander à visiter et faire une offre.') +
-        '</div>' +
-        (demande
-          ? '<div class="mb-attente"><span class="mb-point"></span><div><b>Demande envoyée' + quand + '</b><span>' +
-              (demande === 'ouvert' ? 'Passage en visites ouvertes' : 'Retour en avant-première') + ' : en attente de validation par votre agent.</span></div>' +
-              '<button type="button" class="se-btn ghost sm" data-act="visibilite-annuler">Annuler la demande</button></div>'
-          : (st === 'avant-premiere'
-            ? '<button class="se-btn block" type="button" data-act="visibilite" data-id="ouvert">Demander l’ouverture des visites</button>'
-            : '<button class="se-btn ghost block" type="button" data-act="visibilite" data-id="avant-premiere">Revenir en avant-première</button>'));
+        '</div>';
     } else if (st === 'brouillon' || st === 'mandat') {
       const manque = Math.max(0, 3 - photos.length);
       statutHtml = '<div class="mb-etat"><b>Fiche en préparation</b><span>Complétez-la puis demandez sa mise en ligne : votre agent la vérifie avant qu’elle soit visible des membres.</span></div>' +

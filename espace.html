@@ -107,7 +107,7 @@
      photo (61,8 %) et la fiche (38,2 %) côte à côte, puis les chiffres.
      Téléphone : photo, statut, fiche, chiffres. */
   .mb-page { display: grid; grid-template-columns: minmax(0, 1.618fr) minmax(0, 1fr); grid-template-areas: "statut statut" "photo fiche" "chiffres chiffres"; gap: 21px; align-items: start; }
-  .mb-statut { grid-area: statut; display: grid; grid-template-columns: minmax(0, 1.618fr) minmax(0, 1fr); gap: 13px 21px; align-items: center; }
+  .mb-statut { grid-area: statut; display: flex; flex-direction: column; gap: 13px; }
   .mb-statut-tete { grid-column: 1 / -1; }
   .mb-photo { grid-area: photo; min-width: 0; display: flex; flex-direction: column; gap: 13px; }
   .mb-photo .ed-gallery-main { aspect-ratio: 1.618 / 1; }
@@ -116,7 +116,10 @@
   .mb-fiche-tete { display: flex; justify-content: space-between; align-items: baseline; }
   .mb-lien { background: none; border: 0; padding: 0; font: inherit; font-size: 13.5px; color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(20,18,16,.25); text-underline-offset: 4px; cursor: pointer; align-self: flex-start; }
   .mb-choix-ligne { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .mb-choix { border: 1px solid var(--color-stroke); border-radius: 13px; padding: 13px; display: flex; flex-direction: column; gap: 5px; color: var(--color-graphite); }
+  .mb-choix { border: 1px solid var(--color-stroke); border-radius: 13px; padding: 13px 21px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; color: var(--color-graphite); background: transparent; font: inherit; text-align: left; }
+  button.mb-choix { cursor: pointer; transition: border-color .236s, background .236s; }
+  button.mb-choix:hover { border-color: var(--color-ink); background: var(--color-surface); }
+  .mb-choix .mb-go { color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(20,18,16,.25); text-underline-offset: 4px; text-transform: none; letter-spacing: 0; font-size: 13.5px; }
   .mb-choix b { font-size: 16px; font-weight: 600; color: var(--color-ink); }
   .mb-choix span { font-size: 12.5px; line-height: 1.45; }
   .mb-choix em { font-style: normal; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-top: 3px; }
@@ -154,7 +157,7 @@
   .mb-plier[open] > summary::after { content: "–"; }
   @media (max-width: 820px) {
     .mb-page { grid-template-columns: 1fr; grid-template-areas: "photo" "statut" "fiche" "chiffres"; }
-    .mb-statut { grid-template-columns: 1fr; }
+    .mb-choix-ligne { grid-template-columns: 1fr; }
     .mb-photo .ed-gallery { margin: 0 -16px; }
     .mb-photo .ed-gallery-main { border-radius: 0; }
     .mb-tableau { grid-template-columns: repeat(2, 1fr); }
