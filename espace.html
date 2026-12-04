@@ -490,7 +490,11 @@
   }
   @media (max-width: 400px) { .ed-brand small { display: none; } }
   </style>
-<link rel="stylesheet" href="assets/css/espace-or.css"><link rel="stylesheet" href="assets/css/gazette.css"><link rel="stylesheet" href="assets/css/leger.css"></head>
+<link rel="stylesheet" href="assets/css/espace-or.css"><link rel="stylesheet" href="assets/css/gazette.css"><link rel="stylesheet" href="assets/css/leger.css">
+<style>/* Pleine page : le contenu occupe toute la largeur de l'écran */
+.ed-main{max-width:none;padding-left:55px;padding-right:55px}
+@media (max-width:820px){.ed-main{padding-left:21px;padding-right:21px}}</style>
+</head>
 <body class="se-body">
   <div id="app"></div>
   <div class="se-toasts" id="toasts" aria-live="polite"></div>
