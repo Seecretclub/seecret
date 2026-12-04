@@ -47,3 +47,7 @@
   .gz-une-txt .gz-lire{color:#fff}
   .gz-grille{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* Le titre « La Gazette » en grand et au centre, comme la une d'un journal */
+.gz-tete{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;margin:13px 0 34px}
+.gz-titre{font-size:86.3px;line-height:.95;letter-spacing:-.03em}
+@media (max-width:820px){h1.gz-titre{font-size:53.3px!important;line-height:.95!important}.gz-tete{margin:8px 0 21px}}
