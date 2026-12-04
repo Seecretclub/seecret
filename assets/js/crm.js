@@ -7674,7 +7674,6 @@
       '<div class="se-actions" style="margin-top:14px">' +
         '<button class="se-btn" data-act="gazette-rediger" data-id="marche"' + (enCours || !A.cle ? ' disabled' : '') + '>' + (enCours === 'marche' ? 'Rédaction… (jusqu’à 1 min)' : 'Rédiger l’actualité du marché maintenant') + '</button>' +
         '<button class="se-btn ghost" data-act="gazette-rediger" data-id="conseil"' + (enCours || !A.cle ? ' disabled' : '') + '>' + (enCours === 'conseil' ? 'Rédaction…' : 'Rédiger un conseil vendeur') + '</button>' +
-        '<button class="se-btn ghost" data-act="gazette-rediger" data-id="club"' + (enCours || !A.cle ? ' disabled' : '') + ' title="Célia compare les chiffres du club au marché et n’écrit que si le club fait mieux">' + (enCours === 'club' ? 'Comparaison…' : 'Le club fait-il mieux que le marché ?') + '</button>' +
       '</div>' +
       '<div class="se-list" style="margin-top:16px">' +
         ((A.articles || []).length ? A.articles.slice(0, 30).map((a) => {
