@@ -1177,51 +1177,28 @@ function edStat(label, value) {
       : a.rubrique === 'conseil' ? 'maison' : 'toits';
     return v;
   }
-  // Sérigraphie animée : deux encres qui se superposent mal (décalage de
-  // repérage qui tremble), trame de points, grain du papier ; le motif dit
-  // le sujet de l'article.
-  const ENCRES = { pourcent: ['#ff4f7b', '#2b36d9'], photo: ['#ff7a1a', '#2b36d9'], cle: ['#2b36d9', '#ffcf1a'], horloge: ['#2b36d9', '#ff4f7b'], soleil: ['#ff4f7b', '#ffcf1a'], toits: ['#2b36d9', '#ff4f7b'], maison: ['#3b2b4a', '#ff7a1a'] };
-  let visN = 0;
-  function motifSvg(m) {
-    if (m === 'pourcent') return '<text x="809" y="830" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-style="italic" font-weight="300" font-size="980">%</text>';
-    if (m === 'photo') return '<circle cx="809" cy="500" r="380"/>' + [0, 1, 2, 3, 4, 5].map((k) => { const a = k * Math.PI / 3; return '<path fill="none" stroke-width="34" d="M' + (809 + 380 * Math.cos(a)).toFixed(0) + ' ' + (500 + 380 * Math.sin(a)).toFixed(0) + ' L' + (809 + 140 * Math.cos(a + 1.2)).toFixed(0) + ' ' + (500 + 140 * Math.sin(a + 1.2)).toFixed(0) + '"/>'; }).join('');
-    if (m === 'cle') return '<circle cx="560" cy="500" r="230"/><rect x="740" y="455" width="640" height="90" rx="21"/><rect x="1180" y="545" width="70" height="150"/><rect x="1300" y="545" width="70" height="110"/>';
-    if (m === 'horloge') return '<circle cx="809" cy="500" r="400"/><path fill="none" stroke-width="55" stroke-linecap="round" d="M809 500 L809 200 M809 500 L1010 610"/>';
-    if (m === 'soleil') return '<circle cx="809" cy="500" r="233"/>' + Array.from({ length: 13 }, (_, k) => { const a = k * 2 * Math.PI / 13; return '<path fill="none" stroke-width="34" stroke-linecap="round" d="M' + (809 + 290 * Math.cos(a)).toFixed(0) + ' ' + (500 + 290 * Math.sin(a)).toFixed(0) + ' L' + (809 + 470 * Math.cos(a)).toFixed(0) + ' ' + (500 + 470 * Math.sin(a)).toFixed(0) + '"/>'; }).join('');
-    if (m === 'maison') return '<path d="M309 520 L809 120 L1309 520 L1180 520 L1180 900 L438 900 L438 520 Z"/>';
-    // Toits de Paris : zinc, cheminées, lucarnes
-    let d = '', x = 0;
-    const H = [520, 430, 560, 470, 400, 540, 460];
-    for (let i = 0; i < 7; i++) {
-      const w = 231, h = H[i];
-      d += 'M' + x + ' 1000 L' + x + ' ' + h + ' L' + (x + 34) + ' ' + (h - 89) + ' L' + (x + w - 34) + ' ' + (h - 89) + ' L' + (x + w) + ' ' + h + ' L' + (x + w) + ' 1000 Z ';
-      d += 'M' + (x + 55) + ' ' + (h - 89) + ' L' + (x + 55) + ' ' + (h - 170) + ' L' + (x + 89) + ' ' + (h - 170) + ' L' + (x + 89) + ' ' + (h - 89) + ' Z ';
-      x += w;
-    }
-    return '<path d="' + d + '"/>';
+  // Couverture typographique : la photo de la rubrique en noir et blanc,
+  // le chiffre de l'article en lettres géantes coupées par le cadre, une
+  // seule encre (rouge) légèrement décalée comme un tirage sérigraphié.
+  const MOT_CLE = { pourcent: 'Taux', photo: 'Lumière', cle: 'Visites', horloge: 'Délais', soleil: 'DPE', toits: 'Prix', maison: 'Vendre' };
+  const SENS = { baisse: 'En baisse', hausse: 'En hausse', stable: 'Stable' };
+  function visuelHtml(v, image) {
+    const mot = String(v.valeur || MOT_CLE[v.motif] || 'Paris').trim();
+    const taille = Math.max(21, Math.min(55, 150 / Math.max(mot.length, 2)));
+    const lettres = Array.from(mot).map((c, i) => '<i style="--i:' + i + '">' + (c === ' ' ? '&nbsp;' : esc(c)) + '</i>').join('');
+    const surtitre = [MOT_CLE[v.motif], SENS[v.type]].filter(Boolean).join(' · ');
+    return '<span class="ed-vis ed-ty" data-vis aria-hidden="true" style="--t:' + taille.toFixed(1) + 'cqw">' +
+      (image ? '<img class="ty-photo" src="' + esc(image) + '" alt="" loading="lazy">' : '') +
+      '<span class="ty-trame"></span>' +
+      '<span class="ty-haut">' + esc(surtitre) + '</span>' +
+      '<span class="ty-mot"><span class="ty-encre">' + lettres + '</span><span class="ty-blanc">' + lettres + '</span></span>' +
+      (v.legende ? '<span class="ty-leg">' + esc(v.legende) + '</span>' : '') + '</span>';
   }
-  function visuelHtml(v) {
-    const m = ENCRES[v.motif] ? v.motif : 'toits';
-    const enc = ENCRES[m];
-    const id = 'sg' + (++visN);
-    const sens = v.type === 'baisse' ? 'rotate(18 809 500)' : v.type === 'hausse' ? 'rotate(-18 809 500)' : 'rotate(0)';
-    const svg = '<defs>' +
-        '<pattern id="' + id + 't" width="21" height="21" patternUnits="userSpaceOnUse" patternTransform="rotate(22)"><circle cx="10.5" cy="10.5" r="6.5" fill="' + enc[0] + '"><animate attributeName="r" values="5;8;5" dur="6.472s" repeatCount="indefinite"/></circle></pattern>' +
-        '<filter id="' + id + 'g"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 .2  0 0 0 0 .17  0 0 0 0 .14  0 0 0 .35 0"/></filter>' +
-        '<filter id="' + id + 'r"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="13"/></filter>' +
-      '</defs>' +
-      '<rect width="1618" height="1000" fill="#f3eee4"/>' +
-      '<g transform="' + sens + '"><rect x="-200" y="560" width="2018" height="233" fill="url(#' + id + 't)" class="sg-bande"/></g>' +
-      '<g class="sg-a" fill="' + enc[1] + '" stroke="' + enc[1] + '" filter="url(#' + id + 'r)" style="mix-blend-mode:multiply">' + motifSvg(m) + '</g>' +
-      '<g class="sg-b" fill="url(#' + id + 't)" stroke="' + enc[0] + '" style="mix-blend-mode:multiply">' + motifSvg(m) + '</g>' +
-      '<rect width="1618" height="1000" filter="url(#' + id + 'g)" style="mix-blend-mode:multiply"/>';
-    return '<span class="ed-vis ed-sg ed-sg-' + m + '" data-vis aria-hidden="true"><svg viewBox="0 0 1618 1000" preserveAspectRatio="xMidYMid slice">' + svg + '</svg>' +
-      (v.valeur ? '<span class="ed-vis-txt"><b>' + esc(v.valeur) + '</b>' + (v.legende ? '<small>' + esc(v.legende) + '</small>' : '') + '</span>' : '') + '</span>';
-  }
-  // Une image animée ne démarre que quand elle arrive à l'écran.
-  const obsVis = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('joue'); obsVis.unobserve(e.target); } }), { threshold: 0.38 }) : null;
+  // Une image animée démarre quand elle arrive à l'écran, s'arrête quand
+  // elle en sort, et repart de zéro à chaque retour.
+  const obsVis = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('joue', e.isIntersecting)), { threshold: 0.38 }) : null;
   new MutationObserver(() => document.querySelectorAll('[data-vis]:not([data-vu])').forEach((el) => { el.setAttribute('data-vu', ''); if (obsVis) obsVis.observe(el); else el.classList.add('joue'); })).observe(document.documentElement, { childList: true, subtree: true });
-  const figureArticle = (a) => (a.visuel ? visuelHtml(a.visuel) : cadre(a.image, ''));
+  const figureArticle = (a) => (a.visuel ? visuelHtml(a.visuel, a.image || 'assets/img/ilesaintlouis-1.jpg') : cadre(a.image, ''));
   function articlesGazette() {
     const g = state.gazette || {};
     const ch = g.chiffres || {};
