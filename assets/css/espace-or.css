@@ -9,8 +9,9 @@
   .ed-main:has(> .ed-une){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.618fr);column-gap:55px;align-items:start}
   .ed-main:has(> .ed-une) > *{grid-column:1 / -1;min-width:0}
   .ed-main:has(> .ed-une) > div:first-child{grid-column:1;grid-row:1;align-self:end;padding-bottom:21px}
-  .ed-main:has(> .ed-une) > .ed-une{grid-column:2;grid-row:1 / span 2;margin:0}
-  .ed-main:has(> .ed-une) > .ed-mien{grid-column:1;grid-row:2;align-self:start;margin:0}
+  .ed-main:has(> .ed-une) > .ed-une{grid-column:2;grid-row:1;margin:0}
+  /* Mon bien juste sous le bandeau des articles de la Gazette */
+  .ed-main:has(> .ed-une) > .ed-mien{grid-column:1 / -1;grid-row:2;margin:21px 0 0}
   .ed-main:has(> .ed-une) > *:nth-child(n+4){margin-top:55px}
   .ed-main:has(> .ed-une) > .ed-filtres{margin-top:21px}
   .ed-une,.ed-une .ed-une-slide{border-radius:21px}
