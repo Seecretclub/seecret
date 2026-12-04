@@ -974,9 +974,8 @@ function edStat(label, value) {
           '<div><b>Avant-première</b><span>Votre bien est visible des membres, mais pas encore ouvert aux visites. Vous mesurez l’intérêt, sans engagement.</span></div>' +
           '<div><b>Visite ouverte</b><span>Votre bien est en vente : les membres choisissent un créneau et peuvent faire une offre.</span></div>' +
         '</div>' +
-        '<p class="se-hint" style="margin:0">C’est vous qui décidez, et vous pouvez changer à tout moment avec votre agent. Côté vendeur : zéro commission.</p>' +
-        '<button type="button" class="se-btn block" data-act="bienvenue-ok" style="margin-top:18px">J’ai compris la logique Seecret</button>' +
-        '<button type="button" class="se-btn ghost block" data-act="bienvenue-fermer" style="margin-top:8px">Découvrir seul</button>' +
+        '<p class="se-hint" style="margin:0">C’est vous qui décidez, et vous pouvez changer à tout moment avec votre agent. Zéro commission vendeur.</p>' +
+        '<button type="button" class="se-btn block" data-act="bienvenue-ok" style="margin-top:18px">Découvrir Seecret</button>' +
       '</div>' +
     '</div>';
   }

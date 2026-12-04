@@ -4475,11 +4475,12 @@
   // Une seule règle, utilisée partout (Leads, Membres, Recherches).
   function estMembreClub(c) { return !!c && c.serveurStatut === 'accepte'; }
   function viewMembres() {
-    const membres = state.clients.filter(estMembreClub);
+    const qm = (state.filtres.q || '').toLowerCase();
+    const membres = state.clients.filter((c) => estMembreClub(c) && (!qm || (nomClient(c) + ' ' + (c.email || '') + ' ' + String(c.tel || '')).toLowerCase().indexOf(qm) > -1));
     return head('Espace club', 'Membres', membres.length + ' membre(s) validé(s). Les personnes pas encore membres sont dans CRM agence › Leads.', '') +
       '<div class="se-card" style="padding:8px 16px">' +
         '<div class="se-table-wrap"><table class="se-table"><thead><tr><th>Membre</th><th>Email</th><th>Profil</th><th>Accès</th><th></th></tr></thead><tbody>' +
-        membres.map((c) => '<tr><td><b style="font-weight:500">' + esc(nomClient(c)) + '</b></td><td class="se-hint">' + esc(c.email) + '</td><td>' + (c.type === 'vendeur' ? 'Vendeur' : c.type === 'acquereur' ? 'Acquéreur' : 'Mixte') + '</td><td>' + badgeClient(c.statut) + '</td><td><a class="se-btn ghost sm" href="#/client/' + c.id + '">Ouvrir</a></td></tr>').join('') +
+        membres.map((c) => '<tr><td><a class="se-ligne-lien" href="#/client/' + c.id + '" style="color:inherit;text-decoration:none"><b style="font-weight:500">' + esc(nomClient(c)) + '</b></a></td><td class="se-hint">' + esc(c.email) + '</td><td>' + (c.type === 'vendeur' ? 'Vendeur' : c.type === 'acquereur' ? 'Acquéreur' : 'Mixte') + '</td><td>' + badgeClient(c.statut) + '</td><td><a class="se-btn ghost sm" href="#/client/' + c.id + '">Ouvrir</a></td></tr>').join('') +
         '</tbody></table></div>' +
       '</div>';
   }
@@ -6090,12 +6091,16 @@
     const isPlateforme = (c) => !!c.serverId;
     // Les membres du club sont dans Espace club › Membres, plus ici.
     const nbMembres = state.clients.filter(estMembreClub).length;
+    // Une recherche par nom, email, téléphone ou ville cherche partout : tous
+    // les onglets de leads et les membres du club, pour retrouver quelqu'un vite.
+    const texteClient = (c) => (nomClient(c) + ' ' + (c.email || '') + ' ' + String(c.tel || '').replace(/\s/g, '') + ' ' + (c.ville || '') + ' ' + (c.tags || []).join(' ')).toLowerCase();
+    const qs = q.replace(/\s/g, '');
     const list = state.clients.filter((c) => {
+      if (q) return texteClient(c).indexOf(q) > -1 || (qs.length > 3 && texteClient(c).indexOf(qs) > -1);
       if (estMembreClub(c)) return false;
       if (leadType === 'plateforme' && !isPlateforme(c)) return false;
       if (leadType === 'manuel' && isPlateforme(c)) return false;
       if (type && c.type !== type) return false;
-      if (q && (nomClient(c) + ' ' + c.email + ' ' + (c.tags || []).join(' ')).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
     const count = (lt) => state.clients.filter((c) => !estMembreClub(c) && (lt === 'plateforme' ? isPlateforme(c) : !isPlateforme(c))).length;
@@ -6134,7 +6139,7 @@
       '<div class="se-card" style="padding:8px 16px">' +
         '<div class="se-table-wrap"><table class="se-table"><thead><tr><th>Client</th><th>Type</th><th>Budget / critères</th><th>Statut</th><th>Température</th><th>Agent</th><th></th></tr></thead><tbody>' +
         list.map((c) => '<tr>' +
-          '<td><a href="#/client/' + c.id + '" style="color:inherit;text-decoration:none"><b style="font-weight:500">' + esc(nomClient(c)) + '</b> ' + badgeDemo(c) + '<div class="se-hint">' + esc(c.email) + '</div></a></td>' +
+          '<td><a class="se-ligne-lien" href="#/client/' + c.id + '" style="color:inherit;text-decoration:none"><b style="font-weight:500">' + esc(nomClient(c)) + '</b> ' + badgeDemo(c) + '<div class="se-hint">' + esc(c.email) + '</div></a></td>' +
           '<td>' + (c.type === 'acquereur' ? 'Acquéreur' : c.type === 'vendeur' ? 'Vendeur' : 'Les deux') + '</td>' +
           '<td>' + (() => {
             if (c.type === 'vendeur') return '<span class="se-hint">propriétaire</span>';
@@ -10478,7 +10483,7 @@
       window.__s = setTimeout(() => {
         save();
         const r = parseRoute();
-        if (['clients', 'biens'].indexOf(r.name) === -1) location.hash = '#/clients';
+        if (['clients', 'biens', 'membres'].indexOf(r.name) === -1) location.hash = '#/clients';
         render();
         const input = $('[data-search]');
         if (input) { input.focus(); input.setSelectionRange(v.length, v.length); }
