@@ -1,7 +1,10 @@
 /* Espace membre au nombre d'or (catalogue et fiche d'un bien).
    Colonnes 1 / 1,618, cartes au rectangle d'or en alternance grande/petite
    (8 et 5 colonnes sur 13 : deux nombres de Fibonacci), espacements Fibonacci. */
-.ed-main{max-width:1346px;padding:34px 55px 89px}
+.ed-main{max-width:1346px}
+@media (min-width:821px){.ed-main{padding:34px 55px 89px}}
+/* Téléphone : la page prend toute la largeur, marges de 21 px */
+@media (max-width:820px){.ed-main{padding-left:21px;padding-right:21px}}
 .ed-card-photo,.ed-gallery-main{aspect-ratio:1.618/1}
 .se-divider{width:34px;margin:21px 0}
 @media (min-width:821px){
