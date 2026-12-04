@@ -3564,6 +3564,31 @@ function edStat(label, value) {
     const vig = box.parentNode && box.parentNode.querySelector('.ed-vignettes');
     if (vig && box.hasAttribute('data-galerie')) vig.querySelectorAll('button').forEach((x, k) => x.classList.toggle('on', k === i));
   }
+  // Glisser pour changer de photo, au doigt comme à la souris, en plus des
+  // flèches : photos des biens (catalogue, fiche) et bandeau de la Gazette.
+  // Un glissement ne compte pas comme un clic (on ne quitte pas la page).
+  let glisse = null; let glisseFin = 0;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || (e.target.closest && e.target.closest('button'))) return;
+    const box = e.target.closest && e.target.closest('.ed-card-photo[data-slides], .ed-gallery-main, [data-une]');
+    if (!box) return;
+    glisse = { box: box, x: e.clientX, y: e.clientY };
+  }, true);
+  document.addEventListener('pointerup', (e) => {
+    const g = glisse; glisse = null;
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (Math.abs(dx) < 34 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+    const sens = dx < 0 ? 1 : -1;
+    if (g.box.hasAttribute('data-une')) uneAller(g.box, (g.box.__index || 0) + sens);
+    else defilerPhotos(g.box, sens);
+    glisseFin = Date.now();
+  }, true);
+  document.addEventListener('pointercancel', () => { glisse = null; }, true);
+  document.addEventListener('click', (e) => {
+    if (Date.now() - glisseFin < 377 && e.target.closest && e.target.closest('.ed-card-photo, .ed-gallery-main, [data-une]')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener('dragstart', (e) => { if (e.target.closest && e.target.closest('.ed-card-photo, .ed-gallery-main, [data-une]')) e.preventDefault(); });
   // Toutes les photos remplissent un cadre horizontal (recadrage centré) ;
   // une photo verticale est simplement cadrée un peu plus haut que le centre.
   function ajusterCadre(img) {

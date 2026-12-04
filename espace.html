@@ -93,6 +93,9 @@
   .ed-detail-grid { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); gap: 24px; align-items: start; }
   .ed-gallery { min-width: 0; }
   .ed-detail-grid > * { min-width: 0; }
+  /* Photos : on glisse à l'horizontale pour changer de photo, la page défile toujours à la verticale */
+  .ed-card-photo[data-slides], .ed-gallery-main, [data-une] { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .ed-card-photo img, .ed-gallery-main img, [data-une] img, a.ed-card, a.ed-une-slide { -webkit-user-drag: none; }
   /* Fiche d'un bien : titre plus discret pour laisser la place aux photos */
   .ed-detail-grid .ed-title { font-size: 32.9px; line-height: 1.15; }
   @media (max-width: 640px) { .ed-detail-grid .ed-title { font-size: 20.35px; line-height: 1.25; } .ed-card-title { font-size: 16px; } }
