@@ -1160,6 +1160,51 @@ function edStat(label, value) {
     return t.length > n ? t.slice(0, n).replace(/\s\S*$/, '') + '…' : t;
   }
   function paragraphes(t) { return String(t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => '<p>' + esc(x).replace(/\n/g, '<br>') + '</p>').join(''); }
+  // Images animées des articles rédigés par Célia (et des articles sans bien) :
+  // un mouvement doux qui résume l'article, à la place d'une photo de bien.
+  function visuelDeduit(a) {
+    if (a.visuel && a.visuel.type) return a.visuel;
+    const t = ((a.titre || '') + ' ' + (a.chapo || '')).toLowerCase();
+    const chiffre = (/(\d+(?:[,.]\d+)?\s?%)/.exec((a.titre || '') + ' ' + (a.chapo || '')) || [])[1] || '';
+    if (a.rubrique === 'conseil') return { type: 'conseil', valeur: '', legende: '' };
+    const type = /baiss|recul|repli|chut|détente|desserr/.test(t) ? 'baisse' : /hauss|remont|grimp|augment|flamb|rebond/.test(t) ? 'hausse' : chiffre ? 'chiffre' : 'stable';
+    return { type: type, valeur: chiffre, legende: '' };
+  }
+  function visuelHtml(v) {
+    const ty = ['hausse', 'baisse', 'stable', 'chiffre', 'conseil'].indexOf(v.type) > -1 ? v.type : 'stable';
+    let svg = '';
+    if (ty === 'hausse' || ty === 'baisse') {
+      const pts = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => { const x = i * 161.8; const base = ty === 'hausse' ? 780 - i * 52 : 260 + i * 52; return [x, base + Math.sin(i * 1.7) * 34]; });
+      const d = pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(0) + ' ' + q[1].toFixed(0)).join(' ');
+      const fin = pts[pts.length - 1];
+      svg = '<path class="ed-vis-aire" d="' + d + ' L1618 1000 L0 1000 Z"/><path class="ed-vis-trait" pathLength="1" d="' + d + '"/><circle class="ed-vis-point" cx="' + (fin[0] - 21) + '" cy="' + fin[1] + '" r="13"/>';
+    } else if (ty === 'stable') {
+      svg = [0, 1, 2].map((k) => '<path class="ed-vis-onde" style="animation-delay:-' + (k * 3.4) + 's" d="M-1618 ' + (420 + k * 144) + ' ' + Array.from({ length: 21 }, (_, i) => 'Q' + (-1618 + i * 161.8 + 80.9) + ' ' + (420 + k * 144 + (i % 2 ? 55 : -55)) + ' ' + (-1618 + (i + 1) * 161.8) + ' ' + (420 + k * 144)).join(' ') + '"/>').join('');
+    } else if (ty === 'chiffre') {
+      svg = [0, 1, 2, 3].map((k) => '<circle class="ed-vis-cercle" style="animation-delay:' + (k * 1.618) + 's" cx="1000" cy="500" r="233"/>').join('');
+    } else {
+      // Spirale d'or : on coupe un carré du rectangle d'or, encore et encore,
+      // chaque carré se trace puis reçoit son quart de cercle.
+      let x = 0, y = 0, w = 1618, h = 1000, out = '';
+      for (let k = 0; k < 9; k++) {
+        let sq, d;
+        if (k % 4 === 0) { sq = [x, y, h]; d = 'M' + x + ' ' + (y + h) + ' A' + h + ' ' + h + ' 0 0 1 ' + (x + h) + ' ' + y; x += h; w -= h; }
+        else if (k % 4 === 1) { sq = [x, y, w]; d = 'M' + x + ' ' + y + ' A' + w + ' ' + w + ' 0 0 1 ' + (x + w) + ' ' + (y + w); y += w; h -= w; }
+        else if (k % 4 === 2) { sq = [x + w - h, y, h]; d = 'M' + (x + w) + ' ' + y + ' A' + h + ' ' + h + ' 0 0 1 ' + (x + w - h) + ' ' + (y + h); w -= h; }
+        else { sq = [x, y + h - w, w]; d = 'M' + (x + w) + ' ' + (y + h) + ' A' + w + ' ' + w + ' 0 0 1 ' + x + ' ' + (y + h - w); h -= w; }
+        const t = (k * 0.382).toFixed(3);
+        out += '<rect class="ed-vis-rect" pathLength="1" style="animation-delay:' + t + 's" x="' + sq[0].toFixed(1) + '" y="' + sq[1].toFixed(1) + '" width="' + sq[2].toFixed(1) + '" height="' + sq[2].toFixed(1) + '"/>' +
+          '<path class="ed-vis-arc" pathLength="1" style="animation-delay:' + (k * 0.382 + 0.618).toFixed(3) + 's" d="' + d.replace(/(\d+\.\d{2})\d+/g, '$1') + '"/>';
+      }
+      svg = out;
+    }
+    return '<span class="ed-vis ed-vis-' + ty + '" data-vis aria-hidden="true"><svg viewBox="0 0 1618 1000" preserveAspectRatio="' + (ty === 'conseil' ? 'xMidYMid meet' : 'xMidYMid slice') + '">' + svg + '</svg>' +
+      (v.valeur ? '<span class="ed-vis-txt"><b>' + esc(v.valeur) + '</b>' + (v.legende ? '<small>' + esc(v.legende) + '</small>' : '') + '</span>' : '') + '</span>';
+  }
+  // Une image animée ne démarre que quand elle arrive à l'écran.
+  const obsVis = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('joue'); obsVis.unobserve(e.target); } }), { threshold: 0.38 }) : null;
+  new MutationObserver(() => document.querySelectorAll('[data-vis]:not([data-vu])').forEach((el) => { el.setAttribute('data-vu', ''); if (obsVis) obsVis.observe(el); else el.classList.add('joue'); })).observe(document.documentElement, { childList: true, subtree: true });
+  const figureArticle = (a) => (a.visuel ? visuelHtml(a.visuel) : cadre(a.image, ''));
   function articlesGazette() {
     const g = state.gazette || {};
     const ch = g.chiffres || {};
@@ -1178,13 +1223,15 @@ function edStat(label, value) {
           '<div class="ed-edito">' + paragraphes((bm.editorial && bm.editorial.texte) || bm.description) + '</div>' + aime(bm) + lienBien(bm) });
     }
     // Articles rédigés par Célia (marché immobilier, conseils vendeur), du plus récent au plus ancien.
-    const redac = (g.articles || []).map((a) => ({ slug: a.slug, kicker: a.kicker, titre: a.titre, chapo: a.chapo, image: a.image,
+    const redac = (g.articles || []).map((a) => ({ slug: a.slug, kicker: a.kicker, titre: a.titre, chapo: a.chapo, image: a.image, visuel: visuelDeduit(a), auteur: 'celia',
       corps: '<p class="se-hint">' + (a.date ? new Date(a.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' : '') + 'Rédigé par Célia, l’assistante de l’agence, à partir de sources publiques.</p>' +
         '<div class="ed-edito">' + paragraphes(a.texte) + '</div>' +
         ((a.sources || []).length ? '<div class="ed-gz-sources"><span class="ed-kicker">Sources</span><ul>' + a.sources.map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener nofollow">' + esc(x.titre) + '</a></li>').join('') + '</ul></div>' : '') +
         (a.rubrique === 'conseil' ? '<button type="button" class="se-btn" data-act="gazette-reestimation">Parler de ma vente à mon agent</button>' : '') }));
     const marche = redac.filter((a, i) => (g.articles[i] || {}).rubrique === 'marche');
     const conseils = redac.filter((a, i) => (g.articles[i] || {}).rubrique === 'conseil');
+    // Quand le club fait mieux que le marché, Célia en fait un article : il passe en tête.
+    redac.filter((a, i) => (g.articles[i] || {}).rubrique === 'club').slice(0, 1).forEach((a) => out.push(a));
     if (marche[0]) out.push(marche[0]);
     // Vendu récemment dans votre secteur : ventes du club (6 derniers mois)
     // dans les quartiers du membre (son bien, sa recherche), sinon toutes.
@@ -1219,7 +1266,7 @@ function edStat(label, value) {
     }
     out.push({ slug: 'chiffres', kicker: 'Les chiffres du club', titre: num(ch.biens || 0) + ' bien' + ((ch.biens || 0) > 1 ? 's' : '') + ' que vous ne verrez nulle part ailleurs',
       chapo: num(ch.membres || 0) + ' membres, ' + num(ch.visites || 0) + ' visite' + ((ch.visites || 0) > 1 ? 's organisées' : ' organisée') + ', et toujours zéro commission côté vendeur.',
-      image: 'assets/img/saintgermain-3.jpg',
+      image: 'assets/img/saintgermain-3.jpg', visuel: { type: 'chiffre', valeur: num(ch.biens || 0), legende: 'biens visibles nulle part ailleurs' },
       corps: '<div class="ed-gz-stats">' +
         '<div><b>' + num(ch.biens || 0) + '</b><span>bien' + ((ch.biens || 0) > 1 ? 's visibles' : ' visible') + ' nulle part ailleurs</span></div>' +
         '<div><b>' + num(ch.membres || 0) + '</b><span>membres</span></div>' +
@@ -1240,7 +1287,7 @@ function edStat(label, value) {
     }
     out.push({ slug: 'booster-ma-vente', kicker: 'Booster ma vente', titre: 'La réestimation avec votre agent',
       chapo: 'Un bien bien présenté et au juste prix se vend plus vite, et souvent mieux. Trois leviers à activer.',
-      image: 'assets/img/home-6.jpg',
+      image: 'assets/img/home-6.jpg', visuel: { type: 'conseil', valeur: '', legende: '' },
       corps: '<ol class="ed-gz-liste"><li><b>Le juste prix.</b> Votre agent compare votre bien aux ventes réelles de la rue et à l’intérêt mesuré sur Seecret : membres qui le suivent, visites demandées.</li>' +
         '<li><b>Les photos.</b> Lumière naturelle, angles larges, pièces désencombrées : la première photo décide du clic.</li>' +
         '<li><b>Le bon moment.</b> L’avant-première crée l’attente ; l’ouverture des visites la transforme en offres.</li></ol>' +
@@ -1274,7 +1321,7 @@ function edStat(label, value) {
     if (!arts.length) return '';
     return '<section class="ed-une" data-une aria-roledescription="carrousel" aria-label="La Gazette du club">' +
       arts.map((a, i) => '<a class="ed-une-slide' + (i === 0 ? ' on' : '') + '" href="' + (a.lienDirect || '#/gazette/' + a.slug) + '" aria-hidden="' + (i === 0 ? 'false' : 'true') + '"' + (i === 0 ? '' : ' tabindex="-1"') + '>' +
-        cadre(a.image, '') + '<span class="ed-une-voile"></span>' +
+        figureArticle(a) + '<span class="ed-une-voile"></span>' +
         '<span class="ed-une-txt"><span class="ed-une-marque">' + (a.lienDirect ? '' : 'La Gazette · ') + esc(a.kicker) + '</span>' +
           '<span class="ed-une-titre">' + esc(a.titre) + '</span>' +
           '<span class="ed-une-chapo">' + a.chapo.replace(/</g, '&lt;') + '</span>' +
@@ -1322,7 +1369,7 @@ function edStat(label, value) {
       return '<div style="margin-bottom:18px"><a class="se-btn ghost sm" href="#/gazette">← La Gazette</a></div>' +
         '<article class="ed-gz-article-page">' +
           '<header><span class="ed-kicker">La Gazette · ' + esc(art.kicker) + '</span><h1 class="ed-title">' + esc(art.titre) + '</h1><p class="ed-gz-chapo">' + art.chapo.replace(/</g, '&lt;') + '</p></header>' +
-          '<div class="ed-gz-article-photo">' + cadre(art.image, '') + '</div>' +
+          '<div class="ed-gz-article-photo">' + figureArticle(art) + '</div>' +
           '<div class="ed-gz-article-corps">' + art.corps + '</div>' +
         '</article>' +
         (autres.length ? '<section class="ed-gz-autres"><span class="ed-kicker">À lire aussi</span><div class="ed-gz-sommaire">' + autres.slice(0, 3).map(carteArticle).join('') + '</div></section>' : '');
@@ -1331,7 +1378,7 @@ function edStat(label, value) {
       '<div class="ed-gz-sommaire">' + arts.map(carteArticle).join('') + '</div>';
   }
   function carteArticle(a) {
-    return '<a class="ed-gz-carte" href="#/gazette/' + a.slug + '"><span class="ed-gz-carte-photo">' + cadre(a.image, '') + '</span>' +
+    return '<a class="ed-gz-carte' + (a.visuel ? ' anime' : '') + '" href="#/gazette/' + a.slug + '"><span class="ed-gz-carte-photo">' + figureArticle(a) + '</span>' +
       '<span class="ed-kicker">' + esc(a.kicker) + '</span><b>' + esc(a.titre) + '</b><span class="ed-gz-carte-chapo">' + a.chapo.replace(/</g, '&lt;') + '</span></a>';
   }
 
