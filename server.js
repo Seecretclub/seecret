@@ -2763,7 +2763,7 @@ function consigneArticle(rubrique, recents, sujet) {
   const commun = 'Tu es Célia, la plume de la Gazette de Seecret, un club immobilier off-market à Paris. Nous sommes le ' + aujourd + '. ' +
     'Ton : élégant, clair, concret, sans jargon ni superlatifs creux, vouvoiement. Pas de conseil financier personnalisé. ' +
     'Titres déjà publiés récemment (ne les répète pas, trouve un autre angle) : ' + (recents.length ? recents.map((t) => '« ' + t + ' »').join(', ') : 'aucun') + '.\n\n' +
-    'Réponds EXACTEMENT dans ce format, sans rien d’autre :\nTITRE: <titre court et accrocheur, 70 caractères max>\nCHAPO: <une phrase de résumé, 180 caractères max>\nVISUEL: <hausse, baisse, stable, chiffre ou conseil> | <le chiffre clé tel qu’il apparaît dans ton texte, ex. 3,25 %, ou rien> | <légende courte de ce chiffre, 60 caractères max, ou rien>\nTEXTE:\n<4 à 6 paragraphes séparés par une ligne vide, 350 à 550 mots au total>\n\nPour VISUEL : choisis le mouvement qui résume l’article (un taux ou des prix qui montent : hausse ; qui baissent : baisse ; rien de net : stable ; un chiffre marquant : chiffre ; un conseil pratique : conseil). Le chiffre clé doit figurer mot pour mot dans ton texte ; sinon laisse-le vide.';
+    'Réponds EXACTEMENT dans ce format, sans rien d’autre :\nTITRE: <titre court et accrocheur, 70 caractères max>\nCHAPO: <une phrase de résumé, 180 caractères max>\nVISUEL: <hausse, baisse, stable, chiffre ou conseil> | <le chiffre clé tel qu’il apparaît dans ton texte, ex. 3,25 %, ou rien> | <légende courte de ce chiffre, 60 caractères max, ou rien> | <motif de l’image : pourcent (taux, crédit), toits (prix, marché, Paris), horloge (délais), cle (visites, acheteurs), photo (photos, présentation), soleil (DPE, énergie, travaux) ou maison (vendre, estimer)>\nTEXTE:\n<4 à 6 paragraphes séparés par une ligne vide, 350 à 550 mots au total>\n\nPour VISUEL : choisis le mouvement qui résume l’article (un taux ou des prix qui montent : hausse ; qui baissent : baisse ; rien de net : stable ; un chiffre marquant : chiffre ; un conseil pratique : conseil). Le chiffre clé doit figurer mot pour mot dans ton texte ; sinon laisse-le vide.';
   if (rubrique === 'club') {
     const c = sujet || {};
     return commun + '\n\nSujet : les chiffres du club Seecret comparés au marché, à publier SEULEMENT s’ils sont meilleurs. Chiffres du club sur 12 mois : délai médian entre l’ouverture des visites et la première offre : ' + c.delaiMedianJours + ' jours (sur ' + c.biensAvecOffre + ' biens) ; ' + c.ventes + ' ventes. ' +
@@ -2862,7 +2862,8 @@ async function redigerArticle(db, rubrique) {
     corpsBrut = corpsBrut.slice(0, lv.index) + corpsBrut.slice(lv.index + lv[0].length);
     const p = lv[1].split('|').map((x) => x.replace(/\*\*|<|>/g, '').trim());
     const type = ['hausse', 'baisse', 'stable', 'chiffre', 'conseil'].indexOf((p[0] || '').toLowerCase()) > -1 ? p[0].toLowerCase() : null;
-    if (type) visuel = { type: type, valeur: (p[1] || '').slice(0, 16), legende: (p[2] || '').slice(0, 70) };
+    const motif = ['pourcent', 'toits', 'horloge', 'cle', 'photo', 'soleil', 'maison'].indexOf((p[3] || '').toLowerCase()) > -1 ? p[3].toLowerCase() : '';
+    if (type) visuel = { type: type, valeur: (p[1] || '').slice(0, 16), legende: (p[2] || '').slice(0, 70), motif: motif };
   }
   const m = /TITRE\s*:\s*(.+)\s*\n+\s*CHAPO\s*:\s*(.+)\s*\n+\s*TEXTE\s*:\s*\n?([\s\S]+)/i.exec(corpsBrut);
   if (!m) throw Object.assign(new Error('Célia n’a pas renvoyé un article exploitable. Réessayez.'), { code: 'API_ERROR' });
@@ -2882,7 +2883,7 @@ async function redigerArticle(db, rubrique) {
   return {
     id: id, slug: slugArticle(titre, id), rubrique: rubrique, titre: titre, chapo: nettoie(m[2]).slice(0, 260), texte: nettoie(m[3]).replace(/\s*\[\d+(,\s*\d+)*\]/g, '').slice(0, 6000),
     sources: sources.slice(0, 6), image: 'assets/img/' + images[tous.filter((a) => a.rubrique === rubrique).length % images.length],
-    visuel: visuel && (!visuel.valeur || String(m[3]).indexOf(visuel.valeur) > -1) ? visuel : (visuel ? { type: visuel.type, valeur: '', legende: '' } : null),
+    visuel: visuel && (!visuel.valeur || String(m[3]).indexOf(visuel.valeur) > -1) ? visuel : (visuel ? { type: visuel.type, valeur: '', legende: '', motif: visuel.motif } : null),
     sujet: rubrique === 'conseil' ? sujet : null, chiffresClub: club || undefined, auteur: 'Célia (IA)', cree: nowISO()
   };
 }

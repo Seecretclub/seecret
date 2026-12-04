@@ -74,3 +74,23 @@
 }
 /* Article : l'image animée en grand, au rectangle d'or */
 .ed-gz-article-photo{position:relative;aspect-ratio:1.618/1;border-radius:21px;overflow:hidden}
+
+/* ---- Sérigraphie animée ---- */
+.ed-sg{background:#f3eee4;color:#1b1520}
+.ed-sg .sg-a,.ed-sg .sg-b{transform-box:view-box}
+.ed-sg.joue .sg-a{animation:sg-repere-a 1.618s steps(1) infinite}
+.ed-sg.joue .sg-b{animation:sg-repere-b 2.618s steps(1) infinite}
+.ed-sg.joue .sg-bande{animation:sg-bande 13s linear infinite}
+@keyframes sg-repere-a{0%{transform:translate(0,0)}25%{transform:translate(8px,-5px)}50%{transform:translate(-3px,5px)}75%{transform:translate(5px,8px)}}
+@keyframes sg-repere-b{0%{transform:translate(21px,13px)}33%{transform:translate(13px,21px)}66%{transform:translate(26px,8px)}}
+@keyframes sg-bande{to{transform:translateX(-233px)}}
+.ed-sg .ed-vis-txt{left:5%;top:auto;bottom:8%;color:#1b1520;mix-blend-mode:multiply}
+.ed-sg .ed-vis-txt b{font-style:italic;letter-spacing:-.05em}
+.ed-sg .ed-vis-txt small{font-weight:600;letter-spacing:.14em;text-transform:uppercase;font-size:12.58px}
+@media (prefers-reduced-motion:reduce){.ed-sg *{animation:none!important}}
+/* Le chiffre de l'article, énorme, comme une couverture de magazine */
+.ed-sg{container-type:inline-size}
+.ed-sg .ed-vis-txt{left:5%;bottom:5%;max-width:90%}
+.ed-sg .ed-vis-txt b{font-size:21cqw;line-height:.82}
+.ed-sg .ed-vis-txt small{font-size:max(10px,1.6cqw)}
+.ed-gz-sommaire .ed-gz-carte .ed-sg .ed-vis-txt b{font-size:21cqw;line-height:.82;margin:0;grid-column:auto;grid-row:auto}
