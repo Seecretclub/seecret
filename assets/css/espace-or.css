@@ -5,15 +5,10 @@
 .ed-card-photo,.ed-gallery-main{aspect-ratio:1.618/1}
 .se-divider{width:34px;margin:21px 0}
 @media (min-width:821px){
-  /* En-tête du catalogue : bonjour + mon bien à gauche (1), la une à droite (1,618) */
-  .ed-main:has(> .ed-une){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.618fr);column-gap:55px;align-items:start}
-  .ed-main:has(> .ed-une) > *{grid-column:1 / -1;min-width:0}
-  .ed-main:has(> .ed-une) > div:first-child{grid-column:1;grid-row:1;align-self:end;padding-bottom:21px}
-  .ed-main:has(> .ed-une) > .ed-une{grid-column:2;grid-row:1;margin:0}
-  /* Mon bien juste sous le bandeau des articles de la Gazette */
-  .ed-main:has(> .ed-une) > .ed-mien{grid-column:1 / -1;grid-row:2;margin:21px 0 0}
-  .ed-main:has(> .ed-une) > *:nth-child(n+4){margin-top:55px}
-  .ed-main:has(> .ed-une) > .ed-filtres{margin-top:21px}
+  /* En-tête du catalogue : « Votre cercle off-market », puis le bandeau de
+     la Gazette en pleine page, puis Mon bien juste dessous */
+  .ed-main:has(> .ed-une) > .ed-une{margin-top:21px}
+  .ed-main:has(> .ed-une) > .ed-mien{margin-top:21px}
   .ed-une,.ed-une .ed-une-slide{border-radius:21px}
   /* Grille des biens : grande (8/13) puis petite (5/13), puis l'inverse */
   .ed-grid{grid-template-columns:repeat(13,minmax(0,1fr));gap:55px 34px}
