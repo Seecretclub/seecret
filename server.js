@@ -2921,6 +2921,45 @@ app.delete('/api/gazette/articles/:id', requireAdmin, (req, res) => {
   writeDb(db);
   res.json({ ok: true });
 });
+// ---- Mode relecture (avant lancement) ----
+// Réservé à l'agence : sur chaque page, Gabriel modifie un texte, déplace un
+// bloc ou prend une note. Rien n'est appliqué au site : tout est enregistré
+// comme une liste de demandes, appliquées ensuite dans le code.
+app.get('/api/relecture', requireAdmin, (req, res) => {
+  const db = req.db || readDb();
+  res.json({ ok: true, demandes: (db.relecture || []).filter((x) => !x.supprime), pages: db.relecturePages || {} });
+});
+app.post('/api/relecture', requireAdmin, (req, res) => {
+  const db = readDb();
+  const b = req.body || {};
+  const type = ['texte', 'deplacer', 'note', 'note-page'].indexOf(b.type) > -1 ? b.type : 'note';
+  const coupe = (v, n) => String(v == null ? '' : v).slice(0, n);
+  db.relecture = Array.isArray(db.relecture) ? db.relecture : [];
+  if (type === 'note-page') {
+    const ex = db.relecture.find((x) => x.type === 'note-page' && x.page === coupe(b.page, 300) && !x.supprime);
+    if (ex) { ex.apres = coupe(b.apres, 4000); ex.at = nowISO(); writeDb(db); return res.json({ ok: true, id: ex.id }); }
+  }
+  const d = { id: uid('rl'), type: type, page: coupe(b.page, 300), ecran: coupe(b.ecran, 20), chemin: coupe(b.chemin, 600), avant: coupe(b.avant, 4000), apres: coupe(b.apres, 4000), sens: coupe(b.sens, 20), par: nomComplet(req.lead), at: nowISO() };
+  db.relecture.push(d);
+  writeDb(db);
+  res.json({ ok: true, id: d.id });
+});
+app.delete('/api/relecture/:id', requireAdmin, (req, res) => {
+  const db = readDb();
+  const d = (db.relecture || []).find((x) => x.id === req.params.id);
+  if (d) { d.supprime = true; writeDb(db); }
+  res.json({ ok: true });
+});
+app.post('/api/relecture/page', requireAdmin, (req, res) => {
+  const db = readDb();
+  const page = String((req.body && req.body.page) || '').slice(0, 300);
+  if (!page) return res.status(400).json({ error: 'Page manquante' });
+  db.relecturePages = (db.relecturePages && typeof db.relecturePages === 'object' && !Array.isArray(db.relecturePages)) ? db.relecturePages : {};
+  db.relecturePages[page] = { valide: !!(req.body && req.body.valide), at: nowISO() };
+  writeDb(db);
+  res.json({ ok: true, pages: db.relecturePages });
+});
+
 app.get('/api/gazette', requireAuth, (req, res) => {
   const db = req.db;
   const g = db.gazette || {};
