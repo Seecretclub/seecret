@@ -1160,45 +1160,6 @@ function edStat(label, value) {
     return t.length > n ? t.slice(0, n).replace(/\s\S*$/, '') + '…' : t;
   }
   function paragraphes(t) { return String(t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => '<p>' + esc(x).replace(/\n/g, '<br>') + '</p>').join(''); }
-  // Images animées des articles rédigés par Célia (et des articles sans bien) :
-  // un mouvement doux qui résume l'article, à la place d'une photo de bien.
-  function visuelDeduit(a) {
-    const t = ((a.titre || '') + ' ' + (a.chapo || '') + ' ' + String(a.texte || '').slice(0, 600)).toLowerCase();
-    const chiffre = (/(\d+(?:[,.]\d+)?\s?%)/.exec((a.titre || '') + ' ' + (a.chapo || '')) || [])[1] || '';
-    const v = Object.assign({ type: '', valeur: chiffre, legende: '' }, a.visuel || {});
-    if (!v.type) v.type = a.rubrique === 'conseil' ? 'conseil' : /baiss|recul|repli|chut|détente|desserr/.test(t) ? 'baisse' : /hauss|remont|grimp|augment|flamb|rebond/.test(t) ? 'hausse' : chiffre ? 'chiffre' : 'stable';
-    // Le motif de la sérigraphie suit le sujet de l'article.
-    if (!v.motif) v.motif = /taux|crédit|credit|emprunt|banque|prêt|pret/.test(t) ? 'pourcent'
-      : /photo|image|lumière|lumiere|home staging/.test(t) ? 'photo'
-      : /visite|clé|clef|acheteur/.test(t) ? 'cle'
-      : /délai|delai|jours|record|rapid|vite/.test(t) ? 'horloge'
-      : /dpe|énergie|energie|rénov|renov|travaux/.test(t) ? 'soleil'
-      : /prix|m²|m2|notaire|vente|marché|marche/.test(t) ? 'toits'
-      : a.rubrique === 'conseil' ? 'maison' : 'toits';
-    return v;
-  }
-  // Couverture typographique : la photo de la rubrique en noir et blanc,
-  // le chiffre de l'article en lettres géantes coupées par le cadre, une
-  // seule encre (rouge) légèrement décalée comme un tirage sérigraphié.
-  const MOT_CLE = { pourcent: 'Taux', photo: 'Lumière', cle: 'Visites', horloge: 'Délais', soleil: 'DPE', toits: 'Prix', maison: 'Vendre' };
-  const SENS = { baisse: 'En baisse', hausse: 'En hausse', stable: 'Stable' };
-  function visuelHtml(v, image) {
-    const mot = String(v.valeur || MOT_CLE[v.motif] || 'Paris').trim();
-    const taille = Math.max(21, Math.min(55, 150 / Math.max(mot.length, 2)));
-    const lettres = Array.from(mot).map((c, i) => '<i style="--i:' + i + '">' + (c === ' ' ? '&nbsp;' : esc(c)) + '</i>').join('');
-    const surtitre = [MOT_CLE[v.motif], SENS[v.type]].filter(Boolean).join(' · ');
-    return '<span class="ed-vis ed-ty" data-vis aria-hidden="true" style="--t:' + taille.toFixed(1) + 'cqw">' +
-      (image ? '<img class="ty-photo" src="' + esc(image) + '" alt="" loading="lazy">' : '') +
-      '<span class="ty-trame"></span>' +
-      '<span class="ty-haut">' + esc(surtitre) + '</span>' +
-      '<span class="ty-mot"><span class="ty-encre">' + lettres + '</span><span class="ty-blanc">' + lettres + '</span></span>' +
-      (v.legende ? '<span class="ty-leg">' + esc(v.legende) + '</span>' : '') + '</span>';
-  }
-  // Une image animée démarre quand elle arrive à l'écran, s'arrête quand
-  // elle en sort, et repart de zéro à chaque retour.
-  const obsVis = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('joue', e.isIntersecting)), { threshold: 0.38 }) : null;
-  new MutationObserver(() => document.querySelectorAll('[data-vis]:not([data-vu])').forEach((el) => { el.setAttribute('data-vu', ''); if (obsVis) obsVis.observe(el); else el.classList.add('joue'); })).observe(document.documentElement, { childList: true, subtree: true });
-  const figureArticle = (a) => (a.visuel ? visuelHtml(a.visuel, a.image || 'assets/img/ilesaintlouis-1.jpg') : cadre(a.image, ''));
   function articlesGazette() {
     const g = state.gazette || {};
     const ch = g.chiffres || {};
@@ -1217,15 +1178,13 @@ function edStat(label, value) {
           '<div class="ed-edito">' + paragraphes((bm.editorial && bm.editorial.texte) || bm.description) + '</div>' + aime(bm) + lienBien(bm) });
     }
     // Articles rédigés par Célia (marché immobilier, conseils vendeur), du plus récent au plus ancien.
-    const redac = (g.articles || []).map((a) => ({ slug: a.slug, kicker: a.kicker, titre: a.titre, chapo: a.chapo, image: a.image, visuel: visuelDeduit(a), auteur: 'celia',
+    const redac = (g.articles || []).map((a) => ({ slug: a.slug, kicker: a.kicker, titre: a.titre, chapo: a.chapo, image: a.image,
       corps: '<p class="se-hint">' + (a.date ? new Date(a.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' : '') + 'Rédigé par Célia, l’assistante de l’agence, à partir de sources publiques.</p>' +
         '<div class="ed-edito">' + paragraphes(a.texte) + '</div>' +
         ((a.sources || []).length ? '<div class="ed-gz-sources"><span class="ed-kicker">Sources</span><ul>' + a.sources.map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener nofollow">' + esc(x.titre) + '</a></li>').join('') + '</ul></div>' : '') +
         (a.rubrique === 'conseil' ? '<button type="button" class="se-btn" data-act="gazette-reestimation">Parler de ma vente à mon agent</button>' : '') }));
     const marche = redac.filter((a, i) => (g.articles[i] || {}).rubrique === 'marche');
     const conseils = redac.filter((a, i) => (g.articles[i] || {}).rubrique === 'conseil');
-    // Quand le club fait mieux que le marché, Célia en fait un article : il passe en tête.
-    redac.filter((a, i) => (g.articles[i] || {}).rubrique === 'club').slice(0, 1).forEach((a) => out.push(a));
     if (marche[0]) out.push(marche[0]);
     // Vendu récemment dans votre secteur : ventes du club (6 derniers mois)
     // dans les quartiers du membre (son bien, sa recherche), sinon toutes.
@@ -1260,7 +1219,7 @@ function edStat(label, value) {
     }
     out.push({ slug: 'chiffres', kicker: 'Les chiffres du club', titre: num(ch.biens || 0) + ' bien' + ((ch.biens || 0) > 1 ? 's' : '') + ' que vous ne verrez nulle part ailleurs',
       chapo: num(ch.membres || 0) + ' membres, ' + num(ch.visites || 0) + ' visite' + ((ch.visites || 0) > 1 ? 's organisées' : ' organisée') + ', et toujours zéro commission côté vendeur.',
-      image: 'assets/img/saintgermain-3.jpg', visuel: { type: 'chiffre', motif: 'cle', valeur: num(ch.biens || 0), legende: 'biens visibles nulle part ailleurs' },
+      image: 'assets/img/saintgermain-3.jpg',
       corps: '<div class="ed-gz-stats">' +
         '<div><b>' + num(ch.biens || 0) + '</b><span>bien' + ((ch.biens || 0) > 1 ? 's visibles' : ' visible') + ' nulle part ailleurs</span></div>' +
         '<div><b>' + num(ch.membres || 0) + '</b><span>membres</span></div>' +
@@ -1281,7 +1240,7 @@ function edStat(label, value) {
     }
     out.push({ slug: 'booster-ma-vente', kicker: 'Booster ma vente', titre: 'La réestimation avec votre agent',
       chapo: 'Un bien bien présenté et au juste prix se vend plus vite, et souvent mieux. Trois leviers à activer.',
-      image: 'assets/img/home-6.jpg', visuel: { type: 'hausse', motif: 'maison', valeur: '', legende: '' },
+      image: 'assets/img/home-6.jpg',
       corps: '<ol class="ed-gz-liste"><li><b>Le juste prix.</b> Votre agent compare votre bien aux ventes réelles de la rue et à l’intérêt mesuré sur Seecret : membres qui le suivent, visites demandées.</li>' +
         '<li><b>Les photos.</b> Lumière naturelle, angles larges, pièces désencombrées : la première photo décide du clic.</li>' +
         '<li><b>Le bon moment.</b> L’avant-première crée l’attente ; l’ouverture des visites la transforme en offres.</li></ol>' +
@@ -1315,7 +1274,7 @@ function edStat(label, value) {
     if (!arts.length) return '';
     return '<section class="ed-une" data-une aria-roledescription="carrousel" aria-label="La Gazette du club">' +
       arts.map((a, i) => '<a class="ed-une-slide' + (i === 0 ? ' on' : '') + '" href="' + (a.lienDirect || '#/gazette/' + a.slug) + '" aria-hidden="' + (i === 0 ? 'false' : 'true') + '"' + (i === 0 ? '' : ' tabindex="-1"') + '>' +
-        figureArticle(a) + '<span class="ed-une-voile"></span>' +
+        cadre(a.image, '') + '<span class="ed-une-voile"></span>' +
         '<span class="ed-une-txt"><span class="ed-une-marque">' + (a.lienDirect ? '' : 'La Gazette · ') + esc(a.kicker) + '</span>' +
           '<span class="ed-une-titre">' + esc(a.titre) + '</span>' +
           '<span class="ed-une-chapo">' + a.chapo.replace(/</g, '&lt;') + '</span>' +
@@ -1363,7 +1322,7 @@ function edStat(label, value) {
       return '<div style="margin-bottom:18px"><a class="se-btn ghost sm" href="#/gazette">← La Gazette</a></div>' +
         '<article class="ed-gz-article-page">' +
           '<header><span class="ed-kicker">La Gazette · ' + esc(art.kicker) + '</span><h1 class="ed-title">' + esc(art.titre) + '</h1><p class="ed-gz-chapo">' + art.chapo.replace(/</g, '&lt;') + '</p></header>' +
-          '<div class="ed-gz-article-photo">' + figureArticle(art) + '</div>' +
+          '<div class="ed-gz-article-photo">' + cadre(art.image, '') + '</div>' +
           '<div class="ed-gz-article-corps">' + art.corps + '</div>' +
         '</article>' +
         (autres.length ? '<section class="ed-gz-autres"><span class="ed-kicker">À lire aussi</span><div class="ed-gz-sommaire">' + autres.slice(0, 3).map(carteArticle).join('') + '</div></section>' : '');
@@ -1372,7 +1331,7 @@ function edStat(label, value) {
       '<div class="ed-gz-sommaire">' + arts.map(carteArticle).join('') + '</div>';
   }
   function carteArticle(a) {
-    return '<a class="ed-gz-carte' + (a.visuel ? ' anime' : '') + '" href="#/gazette/' + a.slug + '"><span class="ed-gz-carte-photo">' + figureArticle(a) + '</span>' +
+    return '<a class="ed-gz-carte" href="#/gazette/' + a.slug + '"><span class="ed-gz-carte-photo">' + cadre(a.image, '') + '</span>' +
       '<span class="ed-kicker">' + esc(a.kicker) + '</span><b>' + esc(a.titre) + '</b><span class="ed-gz-carte-chapo">' + a.chapo.replace(/</g, '&lt;') + '</span></a>';
   }
 
