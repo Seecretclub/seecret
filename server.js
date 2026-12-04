@@ -2708,7 +2708,8 @@ const COMMISSION_REFERENCE = Number(process.env.GAZETTE_COMMISSION_REFERENCE || 
 // calculées sur les vraies données.
 const GAZETTE_RUBRIQUES = {
   marche: { nom: 'Le marché', images: ['trocadero-1.jpg', 'ilesaintlouis-1.jpg', 'montmartre-1.jpg', 'saintsulpice-1.jpg', 'ilesaintlouis-3.jpg', 'montmartre-3.jpg'] },
-  conseil: { nom: 'Conseil vendeur', images: ['home-6.jpg', 'home-3.jpg', 'home-loft-bright.jpg', 'home-jardin.jpg', 'home-5.jpg', 'saintgermain-3.jpg'] }
+  conseil: { nom: 'Conseil vendeur', images: ['home-6.jpg', 'home-3.jpg', 'home-loft-bright.jpg', 'home-jardin.jpg', 'home-5.jpg', 'saintgermain-3.jpg'] },
+  club: { nom: 'Le club fait mieux', images: ['saintgermain-1.jpg', 'home-1.jpg', 'marais-1.jpg'] }
 };
 const GAZETTE_REGLAGES_DEFAUT = { auto: true, publication: 'auto', marcheJours: 3, conseilJours: 7 };
 const SUJETS_CONSEIL = [
@@ -2725,7 +2726,7 @@ const SUJETS_CONSEIL = [
 ];
 function reglagesGazette(db) { return Object.assign({}, GAZETTE_REGLAGES_DEFAUT, (db.gazette && db.gazette.auto) || {}); }
 function articlePublic(a) {
-  return { id: a.id, slug: a.slug, rubrique: a.rubrique, kicker: (GAZETTE_RUBRIQUES[a.rubrique] || {}).nom || 'La Gazette', titre: a.titre, chapo: a.chapo, texte: a.texte, sources: a.sources || [], image: a.image, date: a.publieLe || a.cree };
+  return { id: a.id, slug: a.slug, rubrique: a.rubrique, kicker: (GAZETTE_RUBRIQUES[a.rubrique] || {}).nom || 'La Gazette', titre: a.titre, chapo: a.chapo, texte: a.texte, sources: a.sources || [], image: a.image, visuel: a.visuel || null, date: a.publieLe || a.cree };
 }
 // Ventes du club des 6 derniers mois (sans adresse ni photo : quartier, type,
 // surface et prix au m² arrondi à la centaine).
@@ -2736,6 +2737,24 @@ function ventesRecentesClub(db) {
     .map((b) => ({ quartier: b.quartier || '', label: labelQuartier(b.quartier) || '', type: b.type || '', surface: Number(b.surface) || null, pieces: Number(b.pieces) || null,
       prixM2: b.surface && b.prix ? Math.round(prixHai(b.prix, 5) / b.surface / 100) * 100 : null, venduLe: b.venduLe || null, parSeecret: b.venduParAgence === true }));
 }
+// Les chiffres du club comparables au marché : délai entre l'ouverture des
+// visites et la première offre, et nombre de ventes (12 derniers mois).
+function statsClub(db) {
+  const depuis = Date.now() - 365 * 864e5;
+  const delais = [];
+  db.biens.forEach((b) => {
+    if (b.importLot) return;
+    const offres = (db.offres || []).filter((o) => o.bienId === b.id && new Date(o.cree).getTime() > depuis);
+    if (!offres.length) return;
+    const premiere = offres.map((o) => new Date(o.cree).getTime()).sort((a, c) => a - c)[0];
+    const ouverture = new Date(b.ouvertLe || b.cree || 0).getTime();
+    if (ouverture && premiere >= ouverture) delais.push((premiere - ouverture) / 864e5);
+  });
+  delais.sort((a, b) => a - b);
+  const median = delais.length ? Math.max(1, Math.round(delais[Math.floor(delais.length / 2)])) : null;
+  const ventes = db.biens.filter((b) => b.statut === 'vendu' && !b.importLot && new Date(b.venduLe || b.majLe || 0).getTime() > depuis).length;
+  return { biensAvecOffre: delais.length, delaiMedianJours: median, ventes: ventes };
+}
 function slugArticle(titre, id) {
   return String(titre || 'article').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '-' + id.slice(-4);
 }
@@ -2744,7 +2763,14 @@ function consigneArticle(rubrique, recents, sujet) {
   const commun = 'Tu es Célia, la plume de la Gazette de Seecret, un club immobilier off-market à Paris. Nous sommes le ' + aujourd + '. ' +
     'Ton : élégant, clair, concret, sans jargon ni superlatifs creux, vouvoiement. Pas de conseil financier personnalisé. ' +
     'Titres déjà publiés récemment (ne les répète pas, trouve un autre angle) : ' + (recents.length ? recents.map((t) => '« ' + t + ' »').join(', ') : 'aucun') + '.\n\n' +
-    'Réponds EXACTEMENT dans ce format, sans rien d’autre :\nTITRE: <titre court et accrocheur, 70 caractères max>\nCHAPO: <une phrase de résumé, 180 caractères max>\nTEXTE:\n<4 à 6 paragraphes séparés par une ligne vide, 350 à 550 mots au total>';
+    'Réponds EXACTEMENT dans ce format, sans rien d’autre :\nTITRE: <titre court et accrocheur, 70 caractères max>\nCHAPO: <une phrase de résumé, 180 caractères max>\nVISUEL: <hausse, baisse, stable, chiffre ou conseil> | <le chiffre clé tel qu’il apparaît dans ton texte, ex. 3,25 %, ou rien> | <légende courte de ce chiffre, 60 caractères max, ou rien> | <motif de l’image : pourcent (taux, crédit), toits (prix, marché, Paris), horloge (délais), cle (visites, acheteurs), photo (photos, présentation), soleil (DPE, énergie, travaux) ou maison (vendre, estimer)>\nTEXTE:\n<4 à 6 paragraphes séparés par une ligne vide, 350 à 550 mots au total>\n\nPour VISUEL : choisis le mouvement qui résume l’article (un taux ou des prix qui montent : hausse ; qui baissent : baisse ; rien de net : stable ; un chiffre marquant : chiffre ; un conseil pratique : conseil). Le chiffre clé doit figurer mot pour mot dans ton texte ; sinon laisse-le vide.';
+  if (rubrique === 'club') {
+    const c = sujet || {};
+    return commun + '\n\nSujet : les chiffres du club Seecret comparés au marché, à publier SEULEMENT s’ils sont meilleurs. Chiffres du club sur 12 mois : délai médian entre l’ouverture des visites et la première offre : ' + c.delaiMedianJours + ' jours (sur ' + c.biensAvecOffre + ' biens) ; ' + c.ventes + ' ventes. ' +
+      'Cherche sur le web le chiffre comparable le plus récent et sourcé pour le marché parisien (délai moyen de vente ou de première offre : notaires, Meilleurs Agents, SeLoger, presse économique). ' +
+      'Si le club fait clairement mieux, écris l’article : les deux chiffres avec la source et la date du chiffre du marché, puis pourquoi le fonctionnement du club (avant-première, acheteurs qualifiés, financement vérifié) l’explique, et ce que cela change pour un vendeur. ' +
+      'Si tu ne trouves pas de chiffre sourcé, ou si le club ne fait pas mieux, réponds uniquement : AUCUN. N’invente aucun chiffre.';
+  }
   if (rubrique === 'marche') {
     return commun + '\n\nSujet : l’actualité du marché immobilier en France des 7 derniers jours. Cherche sur le web (sources fiables : notaires, Banque de France, courtiers comme Meilleurtaux ou CAFPI, INSEE, presse économique) le fait marquant de la semaine : ' +
       'taux de crédit immobilier en hausse ou en baisse, évolution des prix (France, Paris, grandes villes), volume de ventes, conditions d’octroi, mesures publiques (PTZ, DPE, fiscalité)… ' +
@@ -2799,10 +2825,14 @@ async function redigerArticle(db, rubrique) {
   const recents = tous.filter((a) => a.rubrique === rubrique).slice(0, 8).map((a) => a.titre);
   const nbConseils = tous.filter((a) => a.rubrique === 'conseil').length;
   const sujet = SUJETS_CONSEIL[nbConseils % SUJETS_CONSEIL.length];
-  const consigne = consigneArticle(rubrique, recents, sujet);
+  const club = rubrique === 'club' ? statsClub(db) : null;
+  if (club && (!club.delaiMedianJours || club.biensAvecOffre < 3)) throw Object.assign(new Error('Pas encore assez de ventes du club pour comparer au marché.'), { code: 'PAS_ASSEZ' });
+  const consigne = consigneArticle(rubrique, recents, club || sujet);
   let data = null;
   let sourcesRss = null;
-  if (rubrique === 'marche') {
+  if (rubrique === 'club') {
+    data = await appelGemini(consigne, true);
+  } else if (rubrique === 'marche') {
     // 1. Recherche Google intégrée à Gemini (si le quota de la clé le permet).
     try { data = await appelGemini(consigne, true); } catch (e) { data = null; }
     // 2. Sinon (quota gratuit épuisé…) : l'actualité de la semaine lue sur
@@ -2820,10 +2850,21 @@ async function redigerArticle(db, rubrique) {
   }
   const cand = (data.candidates || [])[0] || {};
   const brut = ((cand.content || {}).parts || []).map((x) => x.text || '').join('').trim();
+  if (rubrique === 'club' && /^\s*AUCUN\b/i.test(brut)) throw Object.assign(new Error('Les chiffres du club ne sont pas meilleurs que le marché ce mois-ci (ou pas de chiffre sourcé) : pas d’article.'), { code: 'PAS_MIEUX' });
   let corpsBrut = brut;
   let utilisees = null;
   const ls = /\n\s*SOURCES?\s*:\s*([\d,\s]+)\s*$/i.exec(corpsBrut);
   if (ls) { utilisees = ls[1].split(/[,\s]+/).map(Number).filter((n) => n > 0); corpsBrut = corpsBrut.slice(0, ls.index); }
+  // Ligne VISUEL (facultative) : le mouvement de l'image animée de l'article.
+  let visuel = null;
+  const lv = /\n\s*VISUEL\s*:\s*([^\n]*)/i.exec(corpsBrut);
+  if (lv) {
+    corpsBrut = corpsBrut.slice(0, lv.index) + corpsBrut.slice(lv.index + lv[0].length);
+    const p = lv[1].split('|').map((x) => x.replace(/\*\*|<|>/g, '').trim());
+    const type = ['hausse', 'baisse', 'stable', 'chiffre', 'conseil'].indexOf((p[0] || '').toLowerCase()) > -1 ? p[0].toLowerCase() : null;
+    const motif = ['pourcent', 'toits', 'horloge', 'cle', 'photo', 'soleil', 'maison'].indexOf((p[3] || '').toLowerCase()) > -1 ? p[3].toLowerCase() : '';
+    if (type) visuel = { type: type, valeur: (p[1] || '').slice(0, 16), legende: (p[2] || '').slice(0, 70), motif: motif };
+  }
   const m = /TITRE\s*:\s*(.+)\s*\n+\s*CHAPO\s*:\s*(.+)\s*\n+\s*TEXTE\s*:\s*\n?([\s\S]+)/i.exec(corpsBrut);
   if (!m) throw Object.assign(new Error('Célia n’a pas renvoyé un article exploitable. Réessayez.'), { code: 'API_ERROR' });
   const nettoie = (t) => String(t).replace(/\*\*|__|^#+\s*/gm, '').trim();
@@ -2842,7 +2883,8 @@ async function redigerArticle(db, rubrique) {
   return {
     id: id, slug: slugArticle(titre, id), rubrique: rubrique, titre: titre, chapo: nettoie(m[2]).slice(0, 260), texte: nettoie(m[3]).replace(/\s*\[\d+(,\s*\d+)*\]/g, '').slice(0, 6000),
     sources: sources.slice(0, 6), image: 'assets/img/' + images[tous.filter((a) => a.rubrique === rubrique).length % images.length],
-    sujet: rubrique === 'conseil' ? sujet : null, auteur: 'Célia (IA)', cree: nowISO()
+    visuel: visuel && (!visuel.valeur || String(m[3]).indexOf(visuel.valeur) > -1) ? visuel : (visuel ? { type: visuel.type, valeur: '', legende: '', motif: visuel.motif } : null),
+    sujet: rubrique === 'conseil' ? sujet : null, chiffresClub: club || undefined, auteur: 'Célia (IA)', cree: nowISO()
   };
 }
 async function creerArticleGazette(rubrique, publier) {
@@ -2864,6 +2906,16 @@ function gazetteAutoVerifier() {
   const r = reglagesGazette(db);
   if (!r.auto) return;
   const dernier = (rub) => Math.max(0, ...(db.gazetteArticles || []).filter((a) => a.rubrique === rub).map((a) => new Date(a.cree).getTime()));
+  // Une fois par mois, Célia vérifie si le club fait mieux que le marché ; si oui, elle en fait un article.
+  if (!db.gazetteClubEssai || Date.now() - new Date(db.gazetteClubEssai).getTime() > 30 * 864e5) {
+    db.gazetteClubEssai = nowISO(); writeDb(db);
+    gazetteAutoEnCours = true;
+    creerArticleGazette('club', r.publication === 'auto')
+      .then((a) => console.log('[gazette] article club « ' + a.titre + ' »'))
+      .catch((e) => console.log('[gazette] club :', e.message))
+      .finally(() => { gazetteAutoEnCours = false; });
+    return;
+  }
   const du = ['marche', 'conseil'].find((rub) => Date.now() - dernier(rub) > (rub === 'marche' ? r.marcheJours : r.conseilJours) * 864e5 - 3600e3);
   if (!du) return;
   gazetteAutoEnCours = true;
@@ -2893,7 +2945,7 @@ app.put('/api/gazette/reglages', requireAdmin, (req, res) => {
   res.json({ ok: true, reglages: r });
 });
 app.post('/api/gazette/articles/generer', requireAdmin, async (req, res) => {
-  const rubrique = (req.body && req.body.rubrique) === 'conseil' ? 'conseil' : 'marche';
+  const rubrique = ['conseil', 'club'].indexOf(req.body && req.body.rubrique) > -1 ? req.body.rubrique : 'marche';
   try {
     const r = reglagesGazette(readDb());
     const a = await creerArticleGazette(rubrique, r.publication === 'auto');
