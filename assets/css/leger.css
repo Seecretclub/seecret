@@ -31,3 +31,6 @@ input:focus,textarea:focus,select:focus,[contenteditable]:focus,input:focus-visi
   .ed-musique-invite .ed-musique-note{width:34px;height:34px;border:0;border-radius:50%;cursor:pointer}
   .ed-musique-invite .ed-musique-x{font-size:16px!important;width:21px;height:21px;padding:0}
 }
+
+/* Champs sans bordure posés dans un cadre (connexion, candidature) : le cadre montre déjà le focus, pas de second encadré */
+input.bg-transparent:focus,textarea.bg-transparent:focus,input.bg-transparent:focus-visible,textarea.bg-transparent:focus-visible{box-shadow:none!important;border-color:transparent!important}

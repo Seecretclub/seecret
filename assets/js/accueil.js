@@ -253,6 +253,23 @@
       bulles.m3.hidden = vis.indexOf('m3') < 0; bulles.ecrit.hidden = vis.indexOf('ecrit') < 0;
       if (ecritc) ecritc.hidden = vis.indexOf('ecritc') < 0;
     };
+    // La conversation garde toujours la hauteur qu'elle aura une fois complète
+    // (fiche du bien comprise) : l'arrivée d'un message ne fait plus sauter
+    // ni redimensionner la page.
+    var boiteChat = bulles.m1.parentNode;
+    var reserver = function () {
+      boiteChat.style.height = '';
+      var avant = [bulles.m1.hidden, bulles.m2.hidden, bulles.m3.hidden, bulles.ecrit.hidden, ecritc ? ecritc.hidden : true];
+      bulles.m1.hidden = false; bulles.m2.hidden = false; bulles.m3.hidden = false; bulles.ecrit.hidden = true; if (ecritc) ecritc.hidden = true;
+      boiteChat.style.height = Math.ceil(boiteChat.getBoundingClientRect().height) + 'px';
+      bulles.m1.hidden = avant[0]; bulles.m2.hidden = avant[1]; bulles.m3.hidden = avant[2]; bulles.ecrit.hidden = avant[3]; if (ecritc) ecritc.hidden = avant[4];
+    };
+    reserver();
+    Array.prototype.forEach.call(boiteChat.querySelectorAll('img'), function (im) { if (!im.complete) im.addEventListener('load', reserver); });
+    window.addEventListener('load', reserver);
+    var largeurChat = window.innerWidth;
+    window.addEventListener('resize', function () { if (window.innerWidth !== largeurChat) { largeurChat = window.innerWidth; reserver(); } });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(reserver);
     var minuteurChat = null;
     var suivant = function () { minuteurChat = setTimeout(function () { pas = (pas + 1) % ETAPES.length; montrerChat(); suivant(); }, DUREES[pas]); };
     pas = 0; montrerChat();

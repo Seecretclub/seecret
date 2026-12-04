@@ -317,3 +317,6 @@ html{scroll-snap-type:y proximity!important}
 /* Zones d'écriture : jamais de contour bleu du navigateur, la même teinte que
    le site, juste un peu plus foncée quand on écrit. */
 input:focus,textarea:focus,select:focus,[contenteditable]:focus,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none!important;border-color:rgba(20,18,16,.38)!important;box-shadow:0 0 0 3px rgba(20,18,16,.06)!important}
+
+/* Champs sans bordure posés dans un cadre (connexion, candidature) : le cadre montre déjà le focus, pas de second encadré */
+input.bg-transparent:focus,textarea.bg-transparent:focus,input.bg-transparent:focus-visible,textarea.bg-transparent:focus-visible{box-shadow:none!important;border-color:transparent!important}
